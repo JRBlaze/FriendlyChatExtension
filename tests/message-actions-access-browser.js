@@ -4,6 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chromium } = require(process.env.FCM_PLAYWRIGHT_PATH || 'playwright');
 const ROOT = path.resolve(__dirname, '..');
+const { version } = require('../manifest.json');
 async function run(output) {
   fs.mkdirSync(output, { recursive: true });
   const errors = [], profiles = [], styles = [], results = [];
@@ -131,7 +132,7 @@ async function run(output) {
           results.push({ mode, touch, theme, width: 280, passed: true });
         }
         const notes = await context.newPage(); await notes.goto(origin + '/src/releases/notes.html');
-        assert.equal(await notes.locator('section h2').first().textContent(), 'Version 1.23.14');
+        assert.equal(await notes.locator('section h2').first().textContent(), 'Version ' + version);
         for (const version of ['1.23.12', '1.23.13', '1.23.14']) assert.equal(await notes.getByRole('heading', { name: 'Version ' + version, exact: true }).count(), 1);
         await notes.screenshot({ path: path.join(output, `${mode}-${touch ? 'touch' : 'keyboard'}-notes.png`), fullPage: true });
         profiles.push(...await page.coverage.stopJSCoverage());
