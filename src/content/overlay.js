@@ -2142,6 +2142,12 @@
 
           <div class="fcm-section-title">Overlay</div>
           <div class="fcm-field">
+            <label for="fcm-multistream-only">Show only when the streamer is live on multiple platforms
+              <small>Counts Twitch, Kick and YouTube with access enabled. Change this anytime in All settings.</small>
+            </label>
+            <input id="fcm-multistream-only" type="checkbox" data-set="multistreamOnly">
+          </div>
+          <div class="fcm-field">
             <label>Open automatically on a channel page</label>
             <input type="checkbox" data-set="autoOpen">
           </div>

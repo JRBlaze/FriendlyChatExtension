@@ -74,6 +74,56 @@ async function run(output) {
           assert.equal(await page.evaluate(() => copied.at(-1)), 'Accessible ' + platform);
           if (!touch) await row.evaluate(el => el.previousElementSibling.remove());
         }
+
+        await page.evaluate(() => {
+          overlay.setStatus('kick', 'connected', 'examplestreamer-kick');
+          overlay.setAccounts({
+            twitch: { connected: true, login: 'FixtureTwitch' },
+            kick: { connected: true, login: 'FixtureKick' },
+          });
+          window.autoSendResult = { twitch: { ok: true }, kick: { ok: true } };
+          overlay.setEmotes('twitch', 'native', {
+            FixtureWave: { url: 'https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/2.0' },
+            FixtureParty: { url: 'https://static-cdn.jtvnw.net/emoticons/v2/2/default/dark/2.0' },
+          });
+          overlay.chat({ platform: 'twitch', author: 'Reader', messageId: 'copy-paste-twitch',
+            text: 'FixtureWaveFixtureParty', emoteMap: { 0: { id: '1', end: 10 }, 11: { id: '2', end: 22 } } });
+          overlay.chat({ platform: 'kick', author: 'Reader', messageId: 'copy-paste-emotes',
+            text: '[emote:4001:somechannelPog][emote:4002:somechannelSad]' });
+        });
+        const cancelReply = host.locator('.fcm-reply-clear');
+        if (await cancelReply.count()) await cancelReply.click();
+        const input = host.locator('.fcm-input');
+        const send = host.locator('.fcm-send');
+        const sentCommands = () => page.evaluate(() => (window.commands || []).filter(command => command.cmd === 'send'));
+        for (const [platform, id, names, expected] of [
+          ['twitch', 'copy-paste-twitch', ['FixtureWave', 'FixtureParty'], 'FixtureWave FixtureParty'],
+          ['kick', 'copy-paste-emotes', ['somechannelPog', 'somechannelSad'],
+            '[emote:4001:somechannelPog] [emote:4002:somechannelSad]'],
+        ]) {
+          const prior = (await sentCommands()).length;
+          const source = host.locator(`.fcm-msg[data-msg-id="${id}"] .fcm-body`);
+          await source.locator('img').first().waitFor({ state: 'attached' });
+          await source.click({ button: 'right' });
+          await host.getByRole('button', { name: 'Copy message', exact: true }).click();
+          assert.equal(await page.evaluate(() => copied.at(-1)), names.join(' '));
+          await input.evaluate(el => {
+            el.value = '';
+            el.focus();
+            const clipboardData = new DataTransfer();
+            clipboardData.setData('text/plain', copied.at(-1));
+            el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+          });
+          assert.deepEqual(await input.locator('img.fcm-input-emote').evaluateAll(images => images.map(img => img.alt)),
+            names, 'pasted names draw both emotes in the composer');
+          assert.equal((await sentCommands()).length, prior, 'copy and paste do not send');
+          await send.click();
+          const commands = await sentCommands();
+          assert.equal(commands.length, prior + 1);
+          assert.deepEqual(commands.at(-1).targets, [platform]);
+          assert.equal(commands.at(-1).text, expected);
+        }
+
         for (const theme of ['dark', 'light']) {
           await page.evaluate(theme => overlay.applyStoredSettings({ ...FCM.DEFAULT_SETTINGS, theme, autoClaimBonus: false, watchWhenLive: false }), theme);
           await host.locator('.fcm-msg[data-msg-id="access-twitch"]').focus();

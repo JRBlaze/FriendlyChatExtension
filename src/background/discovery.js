@@ -513,14 +513,14 @@
    * Works out which channel on the other platform belongs to the one being
    * watched, in confidence order:
    *   1. a mapping the user set by hand
-   *   2. a cached result from a previous visit
-   *   3. a link to the other platform found on the channel page itself
+   *   2. a link to the other platform found on the channel page itself
+   *   3. a cached result from a previous visit
    *   4. the same name on the other platform
    *
-   * @param {object} args { platform, channel, hints: string[] }
+   * @param {object} args { platform, channel, hints: string[], remember: boolean }
    * @returns {Promise<object|null>} summary of the counterpart channel
    */
-  FCM.resolveCounterpart = async function ({ platform, channel, hints = [] }) {
+  FCM.resolveCounterpart = async function ({ platform, channel, hints = [], remember = true }) {
     const other = FCM.otherPlatform(platform);
     const self = FCM.normalizeChannel(channel);
     if (!self) return null;
@@ -550,9 +550,9 @@
 
     const fresh = saved && !saved.manual && FCM.links.trustworthy(saved)
       && Date.now() - (saved.at || 0) < FCM.LINK_CACHE_TTL_MS;
-    if (fresh && saved.none && !candidates.length) return null;
+    // A visibility poll can recover when a previously missing channel starts streaming.
+    if (remember && fresh && saved.none && !candidates.length) return null;
     if (fresh && !saved.none) push(saved.channel, saved.match || 'cache');
-
     push(self, 'same-name');
 
     let everyoneAnswered = true;
@@ -566,7 +566,7 @@
         // its own six-hour life indefinitely.
         const unchanged = saved && !saved.none
           && FCM.normalizeChannel(saved.channel) === FCM.normalizeChannel(summary.channel);
-        if (!unchanged) {
+        if (remember && !unchanged) {
           await FCM.links.set(platform, self, { channel: summary.channel, match: candidate.match });
         }
         return { ...summary, match: candidate.match };
@@ -580,7 +580,7 @@
     // it down as "there is nobody" stopped the merge being offered for the next
     // six hours — for a network blip that had already passed. Re-probing on the
     // next view is much the cheaper mistake.
-    if (everyoneAnswered) await FCM.links.set(platform, self, { none: true });
+    if (remember && everyoneAnswered) await FCM.links.set(platform, self, { none: true });
     return null;
   };
 })(self.FCM);

@@ -304,12 +304,14 @@ async function run() {
     body.className = 'fcm-body'; source.appendChild(author); source.appendChild(body); copyFeed.appendChild(source);
     const txt = value => ({ nodeType: 3, nodeValue: value });
     const image = element('img'); image.alt = 'RaidHype';
+    image.className = 'fcm-emote ' + platform + '-emote';
     const mention = element('span'); mention.appendChild(txt('@Streamer'));
     const link = element('a'); link.appendChild(txt('https://example.com/raid'));
     body.appendChild(txt('  RAID <3  ')); body.appendChild(image); body.appendChild(txt(' '));
     body.appendChild(mention); body.appendChild(element('br')); body.appendChild(link); body.appendChild(txt(' 😀 '));
     const cheer = element('span'), cheerImage = element('img'), amount = element('span');
-    cheerImage.alt = 'Cheer100'; amount.className = 'fcm-cheer-amount'; amount.appendChild(txt('100'));
+    cheerImage.alt = 'Cheer100'; cheerImage.className = 'fcm-emote twitch-emote fcm-cheer-emote';
+    amount.className = 'fcm-cheer-amount'; amount.appendChild(txt('100'));
     cheer.appendChild(cheerImage); cheer.appendChild(amount); body.appendChild(cheer);
     const gif = element('span'), gifImage = element('img'), gifLabel = element('span');
     gifImage.alt = 'GIF'; gifLabel.className = 'fcm-gif-label'; gifLabel.appendChild(txt('GIF'));
@@ -328,6 +330,45 @@ async function run() {
     assert.equal(fixtureContext.copied, '  RAID <3  RaidHype @Streamer\nhttps://example.com/raid 😀 Cheer100GIF');
     assert.equal(notices.at(-1), 'Message copied'); assert.equal(draft.value, 'My unsent draft');
     assert.equal(copyPanel.children[1].classList.contains('fcm-hidden'), true);
+
+    body.children = [];
+    body.appendChild(txt('Raid:'));
+    body.appendChild(image);
+    body.appendChild(element('img'));
+    body.appendChild(txt(''));
+    const second = element('img');
+    second.className = 'fcm-emote ' + platform + '-emote';
+    second.alt = 'RaidWave';
+    body.appendChild(second);
+    body.appendChild(txt('!'));
+    await openCopy(body).fire('click');
+    assert.equal(fixtureContext.copied, platform === 'youtube' ? 'Raid:RaidHypeRaidWave!' : 'Raid: RaidHype RaidWave !',
+      'separate adjacent Twitch/Kick emote names while preserving YouTube text');
+
+    body.children = [];
+    body.appendChild(image);
+    body.appendChild(txt('  '));
+    body.appendChild(element('br'));
+    body.appendChild(second);
+    await openCopy(body).fire('click');
+    assert.equal(fixtureContext.copied, 'RaidHype  \nRaidWave', 'retain existing whitespace without padding the clipboard ends');
+
+    if (platform !== 'youtube') {
+      FCM.setCheermotes([{ prefix: 'FixtureCheer', minBits: 1, url: 'https://example.test/cheer.gif' }]);
+      for (const text of ['Cheer100', 'FixtureCheer100', 'Cheer50 Cheer100']) {
+        body.children = [];
+        body.appendChild(txt(text));
+        body.appendChild(image);
+        await openCopy(body).fire('click');
+        assert.equal(fixtureContext.copied, text + 'RaidHype', 'splitting emote names cannot create a payable Cheer');
+      }
+      body.children = [];
+      body.appendChild(txt('Cheer100'));
+      second.alt = '20';
+      body.appendChild(second);
+      await openCopy(body).fire('click');
+      assert.equal(fixtureContext.copied, 'Cheer10020', 'splitting emote names cannot change an existing Cheer amount');
+    }
     fixtureContext.rejectCopy = true; await openCopy(author).fire('click');
     assert.match(notices.at(-1), /Could not copy/); fixtureContext.rejectCopy = false;
     const clipboard = fixtureContext.navigator.clipboard; delete fixtureContext.navigator.clipboard;

@@ -223,6 +223,7 @@
   FCM.DEFAULT_SETTINGS = {
     // Overlay behaviour
     autoOpen: true,             // open the overlay automatically on a channel page
+    multistreamOnly: false,     // require two linked live services before mounting
     autoConnectHost: true,      // join the chat of the site you are on
     crossPromptMode: 'ask',     // 'ask' | 'always' | 'never'
     startCollapsed: false,
