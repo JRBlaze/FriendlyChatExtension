@@ -19,6 +19,13 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.15
+
+- **Multistream-only overlay:** show Friendly Chat when a streamer is live on
+  at least two of Twitch, Kick and YouTube. Enable it in All settings under Overlay.
+- **Copied emotes:** adjacent Twitch and Kick emotes remain separate when pasted
+  into the composer.
+
 ## New in 1.23.14
 
 - **Reply and Copy without hovering:** Tab to a message, then Tab to its actions
@@ -240,10 +247,12 @@ Right-click a message in the merged Twitch, Kick or YouTube feed, then choose
 (Ctrl+V on Windows). This is useful for carrying a raid message to the next channel.
 
 Only the message body is copied: the author's name, timestamp, badges and reply
-header are left out. Spacing, line breaks, links and mentions within the message
-are preserved, and rendered emotes become their text names. Copying leaves your
-draft alone and does not send or automatically paste anything. Empty or deleted
-messages cannot be copied through this action. A confirmation appears after a
+header are left out. Existing spaces, line breaks, links and mentions are
+preserved. Copy adds a space when a rendered Twitch or Kick emote touches text
+or another emote, so the composer can recognize each available emote when you
+paste. Copying leaves your draft alone and does not send or automatically paste
+anything. Empty or deleted messages cannot be copied through this action.
+A confirmation appears after a
 successful copy; if the browser blocks it, select the text and copy it manually.
 
 ## Highlighted messages
@@ -338,7 +347,9 @@ forgotten separately, and changing a Twitch/Kick pair does not move a YouTube li
 Saving checks for a live stream immediately and again on each later visit. A saved
 link takes priority over suggestions and works independently of Twitch/Kick's
 Ask/Always/Never choice. Offline, ambiguous or unavailable channels stay saved
-without opening chat; **Check YouTube** retries. There is no continuous live check.
+without opening chat; **Check YouTube** retries. The optional [multistream
+visibility setting](#show-the-overlay-only-for-multistreams) checks live status
+during the visit.
 YouTube site access must still be granted. **Remove YouTube** pauses this visit;
 **Forget YouTube link** also disables future automatic loading for this page.
 Direct video URLs and ordinary Add actions remain temporary. Saved links are
@@ -469,7 +480,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.14.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.15.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -501,7 +512,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.14-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.15-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -528,7 +539,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.14-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.15-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -888,6 +899,25 @@ section. See [Add YouTube chat](#add-youtube-chat) for automatic loading and bot
   clicking that chip connects it.
 
 Dismissing the banner keeps it dismissed for that channel until you reload the page.
+
+### Show the overlay only for multistreams
+
+Turn on **Show only when the streamer is live on multiple platforms** under
+**All settings → Overlay**. The setting starts off. When enabled, Friendly Chat
+shows the overlay on public Twitch and Kick channel pages after it confirms the
+streamer is live on at least two of Twitch, Kick and YouTube. With fewer than two
+confirmed services, the panel and its launcher stay hidden.
+The Kick creator dashboard stays hidden in this mode because its URL lacks a
+public channel name.
+
+Friendly Chat looks for saved and page-linked Twitch/Kick channels first, then
+checks the same Twitch/Kick username when no match is found. Both channels
+must be live for that pair to count. For YouTube to count, allow YouTube access
+and use a saved channel link or one visible on the streamer's page.
+Friendly Chat rechecks about every 90 seconds, so the panel can appear or
+disappear when streams start or end. If you need to set up a channel link while
+the panel is hidden, turn the setting off temporarily from the toolbar popup's
+**All settings** link.
 
 ## The composer
 

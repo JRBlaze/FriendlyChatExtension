@@ -1050,17 +1050,36 @@
       if (!body || row.classList.contains('fcm-deleted')) return '';
       const stack = [body];
       let text = '';
+      let separated = '';
+      let afterEmote = false;
+      const append = (part, emote = false) => {
+        if (!part) return;
+        // The composer and Kick formatter recognize whole words. An inline
+        // image can touch neighboring text or another image in the source.
+        if ((afterEmote || emote) && /\S$/.test(separated) && /^\S/.test(part)) separated += ' ';
+        separated += part;
+        text += part;
+        afterEmote = emote;
+      };
       while (stack.length) {
         const node = stack.pop();
-        if (node.nodeType === 3) text += node.nodeValue;
+        if (node.nodeType === 3) append(node.nodeValue);
         else if (node.nodeType === 1) {
           if (node.classList.contains('fcm-cheer-amount') || node.classList.contains('fcm-gif-label')) continue;
-          if (node.tagName === 'IMG') text += node.getAttribute('alt') || '';
-          else if (node.tagName === 'BR') text += '\n';
+          if (node.tagName === 'IMG') {
+            const emote = node.classList.contains('fcm-emote')
+              && !node.classList.contains('fcm-cheer-emote') && !node.classList.contains('youtube-emote');
+            append(node.getAttribute('alt'), emote);
+          } else if (node.tagName === 'BR') append('\n');
           else stack.push(...Array.from(node.childNodes).reverse());
         }
       }
-      return text;
+      if (separated === text) return text;
+      // Adding word boundaries must preserve the paid Cheers in the text.
+      const prefixes = [...FCM.GLOBAL_CHEERMOTES, ...FCM.view.cheermotes.keys()];
+      const before = FCM.findCheer(text, prefixes);
+      const after = FCM.findCheer(separated, prefixes);
+      return before?.tokens === after?.tokens && before?.total === after?.total ? separated : text;
     }
 
     async function copyMessage(row) {

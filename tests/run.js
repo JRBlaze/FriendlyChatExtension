@@ -200,6 +200,11 @@ const FCM_LINKS_KEY = 'fcm_channel_links_v1';
 
 const suites = {};
 
+suites.multistream = async function () {
+  await require('./multistream.test')();
+  ok(true, 'multistream discovery and overlay lifecycle');
+};
+
 suites.messageactions = async function () {
   await require('./message-actions-access.test').run();
   ok(true, 'message actions by keyboard and touch');
@@ -4766,6 +4771,24 @@ suites.options = function () {
         eq(onFirefox.store.local[SETTINGS_KEY].kickRedirect, 'extension',
           'options: without writing anything back, so a backup still carries the choice to Chrome');
         eq(proxyOnFirefox.$('kickRedirect').value, 'proxy', 'options: while Firefox shows the proxy choice as it is');
+      }
+
+      {
+        const page = openOptions({ settings: { autoOpen: false } });
+        await settle();
+        contains(page.html, '<label for="multistreamOnly">Show only when the streamer is live on multiple platforms',
+          'options: the multistream checkbox has a visible label');
+        const checkbox = page.$('multistreamOnly');
+        eq(checkbox.checked, false, 'options: multistream mode is off for existing preferences');
+        checkbox.checked = true;
+        await checkbox.fire('change');
+        await settle();
+        eq(page.store.local[SETTINGS_KEY].multistreamOnly, true, 'options: the switch persists locally');
+        eq(page.store.sync[SETTINGS_KEY].multistreamOnly, true, 'options: the switch syncs');
+        eq(page.store.local[SETTINGS_KEY].autoOpen, false, 'options: the switch keeps the auto-open preference');
+        const firefox = openOptions({ browser: 'firefox', settings: { multistreamOnly: true } });
+        await settle();
+        eq(firefox.$('multistreamOnly').checked, true, 'options: a saved choice is shown on opening Firefox settings');
       }
 
       // ── Export is a download ──

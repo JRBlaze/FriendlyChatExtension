@@ -42,6 +42,8 @@
   // change carries an older epoch and is ignored, which is what stops a
   // previous channel's messages being applied to the new overlay.
   let navEpoch = 0;
+  let settingsRead = 0;
+  let liveWatch = null;
   // Re-issued after a service-worker restart, which drops every socket.
   const activeJoins = new Map();
 
@@ -516,17 +518,8 @@
 
   // ── Mounting ────────────────────────────────────────────────────────────────
 
-  /**
-   * Builds and mounts the overlay for a channel, and returns the one it built.
-   *
-   * Returning it matters. Mounting is asynchronous — it reads settings and
-   * geometry out of chrome.storage — and a second navigation lands inside that
-   * window often enough to matter. When this call resumes, the module's
-   * `overlay` may already belong to that newer navigation, so the caller has to
-   * be able to tear down its own rather than whatever is current.
-   */
-  async function mountFor(channel) {
-    const mine = FCM.createOverlay({
+  async function mountFor(channel, epoch) {
+    overlay = FCM.createOverlay({
       site,
       channel,
       onCommand: (command) => {
@@ -538,9 +531,13 @@
         post(command);
       },
     });
-    overlay = mine;
-    await mine.mount();
-    return mine;
+    await overlay.mount();
+    // A newer navigation or a visibility change already removed this overlay.
+    if (epoch !== navEpoch) return;
+    connectPort();
+    sendHello();
+    scheduleHintScans(epoch);
+    scheduleWatchScans(epoch);
   }
 
   function unmount() {
@@ -553,45 +550,113 @@
     FCM.resetChannelView();
   }
 
-  async function evaluate() {
-    const channel = site.channelFromUrl();
-    if (channel === currentChannel) return;
-
-    const epoch = ++navEpoch;
-    currentChannel = channel;
-
-    // Order matters. The port is closed first so nothing from the channel being
-    // left can arrive while the new one is being set up — that was what made
-    // the overlay flip back to the previous channel.
+  function stopOverlay(leave) {
     cancelHintScans();
     cancelWatchScans();
-    if (!channel) {
-      // Left the channel page (directory, settings, a clip). Tell the worker to
-      // drop its sockets before closing the port.
-      if (port) post({ cmd: 'hello', site: site.id, channel: '', hints: [] });
-      disconnectPort();
-      unmount();
-      return;
-    }
+    // When hiding on the same page, stop chat without waiting for port grace.
+    if (leave && port) post({ cmd: 'hello', site: site.id, channel: '', hints: [] });
     disconnectPort();
     unmount();
+  }
 
-    const mounted = await mountFor(channel);
-    // A faster navigation may have overtaken this one while the overlay was
-    // being built; if so, that one owns the page now. Only this call's own
-    // overlay may be torn down here — clearing whichever one the module happens
-    // to hold would take the newer navigation's panel down with it and leave
-    // the page with no overlay at all.
-    if (epoch !== navEpoch) {
-      mounted.destroy();
-      if (overlay === mounted) overlay = null;
-      return;
+  function stopLiveWatch() {
+    if (!liveWatch) return;
+    liveWatch.scans.forEach(timer => clearTimeout(timer));
+    clearInterval(liveWatch.poll);
+    liveWatch = null;
+  }
+
+  function watching(watch) {
+    return liveWatch === watch && site.channelFromUrl() === watch.channel;
+  }
+
+  async function linkedYouTubeIsLive(watch) {
+    const saved = await chrome.runtime.sendMessage({
+      cmd: 'youtubeLinkGet', platform: site.id, channel: watch.channel,
+    });
+    if (!watching(watch) || !saved?.ok) return false;
+    const urls = new Set();
+    if (saved.link) {
+      urls.add(saved.link.channelUrl);
+    } else {
+      for (const href of site.youtubeHints()) {
+        try {
+          const url = FCM.youtube.parseInput(href).channelUrl;
+          if (url) urls.add(url);
+        } catch (_) { /* Skip links that do not identify a channel. */ }
+        if (urls.size === 3) break;
+      }
     }
+    for (const channelUrl of urls) {
+      const result = await chrome.runtime.sendMessage({ cmd: 'youtubeSuggest', channelUrl });
+      if (!watching(watch) || result?.error === 'permission') return false;
+      if (result?.videoId) return true;
+    }
+    return false;
+  }
 
-    connectPort();
-    sendHello();
-    scheduleHintScans(epoch);
-    scheduleWatchScans(epoch);
+  async function checkMultistream(watch) {
+    if (!watching(watch) || watch.pending) return;
+    watch.pending = true;
+    let eligible = false;
+    try {
+      const result = await chrome.runtime.sendMessage({
+        cmd: 'multistreamStatus', platform: site.id, channel: watch.channel, hints: site.hints(),
+      });
+      if (!watching(watch)) return;
+      eligible = result?.live === 2 || (result?.live === 1 && await linkedYouTubeIsLive(watch));
+    } catch (_) { /* Keep the overlay hidden when fewer than two streams can be confirmed. */ }
+    finally { watch.pending = false; }
+    if (!watching(watch)) return;
+    if (eligible && !overlay) await mountFor(watch.channel, navEpoch);
+    if (!eligible && overlay) {
+      ++navEpoch;
+      stopOverlay(true);
+    }
+  }
+
+  async function refreshSettings(announce = false) {
+    const read = ++settingsRead;
+    const channel = currentChannel;
+    if (!channel) return;
+    const settings = await FCM.loadSettings();
+    if (read !== settingsRead || channel !== site.channelFromUrl()) return;
+    if (settings.multistreamOnly === true) {
+      if (!liveWatch) {
+        if (overlay) {
+          ++navEpoch;
+          stopOverlay(true);
+        }
+        // The dashboard URL does not identify the streamer.
+        if (location.hostname === 'dashboard.kick.com') return;
+        const watch = { channel, pending: false };
+        liveWatch = watch;
+        const check = () => checkMultistream(watch);
+        // Allow the new channel's page links to render after navigation.
+        watch.scans = [1500, 4000, 9000].map(delay => setTimeout(check, delay));
+        watch.poll = setInterval(check, FCM.LIVE_POLL_MS);
+      }
+    } else {
+      stopLiveWatch();
+      if (!overlay) {
+        await mountFor(channel, navEpoch);
+        return;
+      }
+    }
+    if (overlay && announce) {
+      overlay.applyStoredSettings(settings);
+      overlay.toast('Settings updated');
+    }
+  }
+
+  function evaluate() {
+    const channel = site.channelFromUrl();
+    if (channel === currentChannel) return;
+    ++navEpoch;
+    currentChannel = channel;
+    stopLiveWatch();
+    stopOverlay(!channel);
+    return refreshSettings();
   }
 
   // Twitch and Kick are both single-page apps, and neither fires an event the
@@ -620,14 +685,11 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync' && area !== 'local') return;
     const change = changes[FCM.STORAGE_KEYS.settings];
-    if (!change || !overlay) return;
+    if (!change) return;
     const stamp = (change.newValue && change.newValue.savedAt) || 0;
     if (stamp && stamp === lastSettingsStamp) return;
     lastSettingsStamp = stamp;
-    FCM.loadSettings().then((settings) => {
-      overlay.applyStoredSettings(settings);
-      overlay.toast('Settings updated');
-    });
+    refreshSettings(true);
   });
 
   evaluate();

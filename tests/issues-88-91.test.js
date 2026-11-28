@@ -154,10 +154,12 @@ async function run() {
     assert.deepEqual(Array.from(FCM.chatModeLabels(platform, {})), []);
     assert.deepEqual(Array.from(FCM.chatModeLabels(platform, { followers_mode: false, slow: 'bad' })), []);
   }
+  const { bootPair, wait } = require('./endtoend');
   for (const [browser, loadPath] of [['chrome', 'worker'], ['firefox', 'scripts']]) {
-    const pair = require('./endtoend').bootPair('/streamer', { browser, loadPath });
+    const pair = bootPair('/streamer', { browser, loadPath });
     try {
-      await new Promise(resolve => setTimeout(resolve, 100));
+      for (let attempt = 0; attempt < 100 && !pair.joins().length; attempt++) await wait(10);
+      assert.ok(pair.joins().includes('JOIN #streamer'), 'the chat joins before room state arrives');
       pair.liveIrc()[0].push('@subs-only=1 :tmi.twitch.tv ROOMSTATE #streamer');
       await new Promise(resolve => setTimeout(resolve, 25));
       assert.deepEqual(Array.from(pair.overlays.at(-1).statuses.at(-1).modes), ['Subscribers only']);

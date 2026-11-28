@@ -1347,9 +1347,42 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // Only a timestamp is retained: coalesce mention sounds across live chat tabs.
 let lastMentionSoundAt = -Infinity;
 
+function multistreamHost(sender) {
+  if (sender?.id !== chrome.runtime.id || sender.frameId !== 0
+    || !Number.isInteger(sender.tab?.id) || sender.tab.id < 0) return '';
+  try {
+    const url = new URL(sender.url);
+    if (url.origin !== `https://${url.hostname}` || url.username || url.password) return '';
+    const host = url.hostname.replace(/^www\./, '');
+    const [page, subpage] = url.pathname.toLowerCase().split('/').filter(Boolean);
+    if (host === 'twitch.tv' && subpage !== 'stories') {
+      const channel = ['popout', 'moderator', 'embed'].includes(page) ? subpage : page;
+      return FCM.youtubeLinkHostKey('twitch', channel);
+    }
+    if (host === 'kick.com') return FCM.youtubeLinkHostKey('kick', page === 'popout' ? subpage : page);
+  } catch (_) { /* An invalid sender URL has no channel. */ }
+  return '';
+}
+
 // Popup and options page ask for a snapshot rather than holding a port.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
+
+  if (msg.cmd === 'multistreamStatus') {
+    const host = multistreamHost(sender);
+    if (!host || host !== `${msg.platform}:${msg.channel}`) {
+      sendResponse({ live: 0 });
+      return false;
+    }
+    const [platform, channel] = host.split(':');
+    const hints = Array.isArray(msg.hints)
+      ? msg.hints.slice(0, 40).filter(hint => typeof hint === 'string' && hint.length <= 2048) : [];
+    Promise.all([
+      FCM.platformApi.summary(platform, channel).catch(() => null),
+      FCM.resolveCounterpart({ platform, channel, hints, remember: false }).catch(() => null),
+    ]).then(summaries => sendResponse({ live: summaries.filter(summary => summary?.live === true).length }));
+    return true;
+  }
 
   if (msg.cmd === 'mentionSound') {
     const session = sender?.tab && sessions.get(sender.tab.id);

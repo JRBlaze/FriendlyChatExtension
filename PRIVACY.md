@@ -60,9 +60,18 @@ do not contact YouTube.
 Three delayed scans let the channel page finish loading. At most six distinct
 candidates are checked per visit; up to 64 results are cached in background memory
 for 30 seconds to reduce repeat requests. The cache is not stored, synced or
-included in backups, and disappears when the background stops. There is no
-continuous polling. Dismiss, manual Add and Remove pause these suggestions until
+included in backups, and disappears when the background stops. Dismiss, manual
+Add and Remove pause these suggestions until
 you choose Check YouTube or visit another channel. No suggested identity is saved.
+
+The optional **Show only when the streamer is live on multiple platforms**
+setting checks public Twitch and Kick live status and, with YouTube site access,
+the public live status of a saved or page-linked YouTube channel. When no
+Twitch/Kick match is available, it looks up the current channel's username on the
+other service. It checks at the start of the visit and about every 90 seconds,
+including while the overlay is hidden. These checks omit credentials, reuse the
+existing metadata caches and do not open chat frames on their own. The
+preference syncs and is included in settings backups.
 
 An explicit Add action or a saved YouTube link loads two hidden YouTube
 chat frames. One only captures messages; the other provides the native composer
@@ -202,7 +211,8 @@ user interaction to enable audio there.
 ### Copying messages
 
 Choosing **Copy message** in a chat row's menu writes only that message's body to
-your system clipboard, with emote names as text. It omits the author, timestamp,
+your system clipboard, with emote names as text and spaces where Twitch or Kick
+emotes need to be separated for pasting. It omits the author, timestamp,
 badges and reply header. This action does not read the clipboard, send or paste
 a message, or add message history to extension storage, sync or backups. Your
 current draft is unchanged. You choose where to paste the copied text.
