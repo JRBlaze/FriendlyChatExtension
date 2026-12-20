@@ -19,6 +19,15 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.16
+
+- **Floating message controls:** hover to see icon shortcuts for Copy, Reply,
+  Delete, Timeout, Ban and eligible Twitch pins without moving chat rows.
+- **Multiline editing and history:** arrow keys move through wrapped text. Recall
+  older messages from the first line and restore your draft and caret with Down.
+- **Reduced chat resource usage:** skip unchanged image scans, defer hidden media
+  and release temporary controls and gesture listeners.
+
 ## New in 1.23.15
 
 - **Multistream-only overlay:** show Friendly Chat when a streamer is live on
@@ -242,8 +251,14 @@ does not open it again. It works offline and requests no extra permissions.
 
 ## Copy a chat message
 
-Right-click a message in the merged Twitch, Kick or YouTube feed, then choose
-**Copy message**. Paste it into another chat or app with your usual Paste command
+Hover over a Twitch, Kick or YouTube message to see **Copy** (two overlapping
+squares) and **Reply** (a curved arrow) along its upper-right edge. The icons
+float over the row so the text stays in place. Hover over an icon for its
+description. You can also Tab to a message and then its buttons, or tap the
+message body and then tap the action you want.
+
+Right-clicking a message still offers **Copy message**. Paste the copied text
+into another chat or app with your usual Paste command
 (Ctrl+V on Windows). This is useful for carrying a raid message to the next channel.
 
 Only the message body is copied: the author's name, timestamp, badges and reply
@@ -480,7 +495,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.15.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.16.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -512,7 +527,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.15-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.16-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -539,7 +554,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.15-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.16-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -937,15 +952,18 @@ are on.
 - **Click a username** for reply, copy, or opening that person's channel. Reply drops
   `@name ` into the box, and doing it again appends rather than replacing, so you can address
   two people at once.
-- **Recall sent messages** — press **Up** in the message box to browse older messages,
-  and **Down** for newer ones or back to your unfinished draft. Edit the recalled text
-  or press **Enter** to send it again using your current destinations. The last 50
-  messages accepted by at least one destination are kept for this channel visit;
-  consecutive duplicates take one slot. Autocomplete keeps its arrow keys, and
-  recall pauses during a send or an active reply. Old reply threads and destinations
+- **Recall sent messages** — **Up** and **Down** move the cursor through wrapped
+  lines. Press **Up** on the first line to recall an older message. While browsing,
+  press **Down** on the last line for a newer message. One more **Down** after the
+  newest message restores your unfinished draft and the cursor position you left.
+  Editing a recalled message makes it your new draft. Press **Enter** to send it
+  using your current destinations. The last 50 messages accepted by at least one
+  destination are kept for this channel visit. Consecutive duplicates take one slot.
+  Autocomplete keeps its arrow keys, and recall pauses during a send or an
+  active reply. Old reply threads and destinations
   are never restored. Failed-only sends, uncertain YouTube submissions and Cheers
   are excluded. History stays in this tab's memory and clears on reload or leaving
-  the channel; it is not saved, synced or included in backups.
+  the channel. It is never saved, synced or included in backups.
 - **Send wears the site's colour** — Twitch purple on Twitch, Kick green on Kick — so the box
   reads as part of the chat you are in. Kick's green is bright enough that the label goes dark on
   it, and on a light page the green is darkened so white stays readable; every combination clears
@@ -1340,18 +1358,14 @@ If you are a moderator or the broadcaster in a channel, clicking a name in the f
 **Moderate** section to the menu: timeout presets, Twitch pin/unpin choices,
 delete this message, remove timeout / unban, and ban.
 
-Pointing at a message in a chat you moderate grows a small strip on the row itself — **✕** to
-delete that message, **10m** to time the sender out, **Ban**, and Twitch **Pin** — so the actions a busy chat
-needs most are a single click. Ban takes two presses: the first arms the button and it reads
-*Ban?*, the second bans, and it disarms itself after a few seconds if you do not. The strip can be
-turned off in the settings (*Moderation strip on messages*); the username menu carries everything
-either way, including the full timeout ladder and unban.
+When you moderate a channel, the floating icons also include **Delete** (trash
+can), **10-minute timeout** (clock), **Ban** (slashed circle), and **Pin** on
+eligible Twitch messages. **Ban** changes to a check mark on the first press.
+Press again within three seconds to confirm. Otherwise the button resets.
 
-**The strip sits above the message.** Hovering a moderated row gives its buttons a separate
-band above the username and text. That space belongs to the same row, so the buttons cover
-neither that message nor the previous one, including at the top of the feed. Keyboard focus
-keeps the band open. The existing two-press Ban confirmation and platform permission checks
-still apply. Turning the strip off removes the extra space as well as the controls.
+Turn off *Moderation strip on messages* to hide these shortcuts. Copy and Reply
+remain available, and the username menu keeps the full set of moderation
+options, including additional timeout lengths and unban.
 
 - The tools appear **per platform**, and only where the platform itself says you hold the badge.
   Moderating Twitch does not put Kick buttons in a Kick viewer's menu. How each platform is asked
@@ -1362,8 +1376,6 @@ still apply. Turning the strip off removes the extra space as well as the contro
   so the 1s purge is not offered there — it would quietly cost the viewer a full minute.
 - The worker re-checks the permission before acting, so a stale overlay cannot act on a badge
   you no longer hold.
-- Turning the strip off now clears the rows you have already pointed at, too. Strips are built on
-  first hover and kept, so the setting used to apply only to rows hovered after the switch.
 - Every outcome is written into the feed in plain words, including refusals and why.
 
 Connecting an account is what makes this possible, and the scopes are requested at sign-in
@@ -2828,13 +2840,18 @@ was never going to see in a friendly test:
 
 ## Performance
 
-Feed images are active only near the visible rows. New message-body images keep
-their URLs deferred from construction, avoiding unnecessary source assignment
-and removal for each emote in a burst. Scrolling back restores the
-emotes, badges, GIFs and clip thumbnails from their retained URLs; hidden tabs,
-collapsed feeds and filtered sources suspend their feed images. The existing
-message limit and scrollback text remain intact. Browsers without
-`IntersectionObserver` retain the lazy-loading behavior.
+The feed defers loading emotes, badges, GIFs, quoted images, event images and
+clip thumbnails until their rows approach the visible area. It suspends images
+when you hide a platform, collapse chat or switch tabs. Turning off badges, GIFs
+or clip previews also suspends those images on existing rows. Scrollback text
+and the message limit stay the same. Browsers without `IntersectionObserver`
+use the existing lazy-loading fallback.
+
+A layout refresh skips image scans for rows whose visibility and media settings
+haven't changed. When several rows leave the screen, the feed measures their
+images together before changing any sources. The overlay creates action icons
+only for hovered or focused rows and removes them when both hover and focus
+leave. Moving the pointer no longer measures every emote under the buttons.
 
 Twitch's native-chat observer checks for an actual Share control before reading
 layout-dependent prompt text. Ordinary messages therefore avoid that extra

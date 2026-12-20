@@ -193,6 +193,70 @@ async function checks(page, mode, platform) {
   assert.equal(await input.locator('img').count(), 1, 'recalled emotes render as images');
   await input.press('ArrowDown'); assert.equal(await input.evaluate(el => el.value), '');
 
+  // Real soft wraps need the browser's layout, including scrolling and images.
+  const wrapped = 'RecallEmote ' + 'w'.repeat(160);
+  await input.fill(wrapped); await input.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#friendly-chat-merge-host').shadowRoot.querySelector('.fcm-send').disabled);
+  const beforeNavigation = await count();
+  const draft = 'Still editing this message. '.repeat(10).trim();
+  const state = () => input.evaluate(el => [el.value, el.selectionStart]);
+  await input.fill(draft);
+  await input.press('Control+End');
+  assert.ok(await input.evaluate(el => el.scrollHeight > el.clientHeight), 'draft wraps past the visible input');
+  await input.press('ArrowUp');
+  const [unchanged, moved] = await state();
+  assert.equal(unchanged, draft);
+  assert.ok(moved > 0 && moved < draft.length, 'Up moves within the draft');
+  await input.press('Control+a'); await input.press('ArrowUp');
+  assert.equal((await state())[0], draft, 'Up with a selection leaves the draft alone');
+  await input.press('Control+Home'); await input.press('ArrowDown');
+  assert.ok((await state())[1] > 0, 'Down reached the second line');
+  await input.press('ArrowUp');
+  assert.deepEqual(await state(), [draft, 0], 'Up from the beginning of the second line reaches the first');
+  await input.press('ArrowRight'); await input.press('ArrowUp');
+  assert.deepEqual(await state(), [wrapped, wrapped.length], 'Up on the first line browses history');
+  assert.equal(await input.locator('img').count(), 1);
+  assert.ok(await input.evaluate(el => el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1),
+    'the end of a recalled message is in view');
+  await input.press('ArrowUp');
+  assert.equal((await state())[0], wrapped, 'an older message can be edited across lines');
+  await input.press('Control+Home'); await input.press('ArrowDown');
+  assert.equal((await state())[0], wrapped, 'Down moves inside a recalled message');
+  await input.press('Control+Home'); await input.press('ArrowUp');
+  assert.equal((await state())[0], 'RecallEmote café 🎉');
+  await input.press('ArrowDown');
+  assert.deepEqual(await state(), [wrapped, wrapped.length]);
+  await input.press('ArrowDown');
+  assert.deepEqual(await state(), [draft, 1], 'Down restores both draft and editing position');
+  assert.equal(await input.evaluate(el => el.scrollTop), 0, 'the restored draft caret is visible');
+  // Larger system fonts can have glyph boxes taller than the line spacing.
+  await input.evaluate(el => el.style.setProperty('--fcm-size', '20px'));
+  await input.press('Control+Home'); await input.press('ArrowDown');
+  assert.ok((await state())[1] > 0);
+  await input.press('ArrowUp');
+  assert.deepEqual(await state(), [draft, 0], 'Up stays in the draft at larger chat text sizes');
+  await input.evaluate(el => el.style.removeProperty('--fcm-size'));
+
+  // A caret at the start of a wrapped image can belong to the text node
+  // ending the preceding line. The first Up still moves inside this draft.
+  const emotes = 'RecallEmote '.repeat(24);
+  const lines = await input.evaluate(async (el, text) => {
+    el.value = text;
+    const images = [...el.querySelectorAll('img')];
+    await Promise.all(images.map(img => img.decode()));
+    return new Set(images.map(img => img.offsetTop)).size;
+  }, emotes);
+  assert.ok(lines > 1, 'the emote draft wraps across lines');
+  await input.press('Control+Home'); await input.press('ArrowDown');
+  assert.ok((await state())[1] > 0, 'Down moves just before a wrapped emote');
+  await input.press('ArrowUp');
+  assert.deepEqual(await state(), [emotes, 0], 'Up returns to the first emote before browsing history');
+  await input.press('ArrowUp');
+  assert.deepEqual(await state(), [wrapped, wrapped.length], 'the next Up can recall history');
+  await input.press('ArrowDown');
+  assert.deepEqual(await state(), [emotes, 0], 'Down restores the emote draft and first-line caret');
+  assert.deepEqual(await count(), beforeNavigation, 'navigating wrapped messages does not send');
+
   for (const text of ['x'.repeat(201), 'line one\u0001line two']) {
     await input.evaluate((element, text) => { element.value = text; element.dispatchEvent(new Event('input', { bubbles: true })); }, text);
     const prior = await count();

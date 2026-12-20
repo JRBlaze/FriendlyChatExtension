@@ -97,7 +97,7 @@ async function run() {
   const target = { username: 'Viewer', userId: 'viewer-id', messageId: 'message-id' };
   for (const platform of ['twitch', 'kick', 'youtube']) {
     const { row, author } = makeRow(platform);
-    const bar = compose.modBarFor(row), pin = bar?.children.find(button => button.textContent === 'Pin');
+    const bar = compose.modBarFor(row), pin = bar?.children.find(button => button.classList.contains('fcm-modbar-pin'));
     assert.equal(!!pin, platform === 'twitch');
     if (pin) { pin.fire('click'); assert.deepEqual(actions.pop(), ['twitch', 'pin', { seconds: 300, ...target }]); }
     const menu = panel.children[1], before = menu.children.length; feed.fire('contextmenu', author);
@@ -108,7 +108,7 @@ async function run() {
       pinActions[1].fire('click'); assert.deepEqual(actions.pop(), ['twitch', 'pin', target]);
       pinActions[2].fire('click'); assert.deepEqual(actions.pop(), ['twitch', 'unpin', target]);
       delete row.dataset.msgId;
-      assert.equal(compose.modBarFor(row).children.some(button => button.textContent === 'Pin'), false);
+      assert.equal(compose.modBarFor(row).children.some(button => button.classList.contains('fcm-modbar-pin')), false);
       const previous = menu.children.length; feed.fire('contextmenu', author);
       assert.ok(menu.children.slice(previous).filter(button => /^(Pin this message|Unpin this message)/.test(button.textContent)).every(button => button.disabled));
       permission = false; const viewerStart = menu.children.length; feed.fire('contextmenu', author);

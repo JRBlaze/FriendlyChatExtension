@@ -176,6 +176,73 @@ function renderTests() {
   assert.equal(FCM.renderMessageBody('twitch', 'plain').html, 'plain');
   assert.equal(FCM.renderMessageBody('unknown', '<plain>', {}, true).html, '&lt;plain&gt;');
   assert.equal(FCM.renderLinkedText('plain'), 'plain', 'linked text remains independent of image deferral');
+  const clip = { url: 'https://example.test/clip', thumbnail: providerUrl, title: 'Watch <me>' };
+  const ordinaryClip = FCM.buildClipCardEl(clip);
+  const deferredClip = FCM.buildClipCardEl(clip, true);
+  assert.equal(deferredClip.href, ordinaryClip.href);
+  assert.match(ordinaryClip.innerHTML, / src=".*loading="lazy"/);
+  assert.match(deferredClip.innerHTML, / data-fcm-src=".*a=1&amp;b=&quot;quoted&quot;"/);
+  assert.equal(deferredClip.innerHTML.replace(' data-fcm-src=', ' src='), ordinaryClip.innerHTML,
+    'deferring clip thumbnails keeps their escaped title, link and lazy fallback');
+  assert.match(FCM.buildClipCardEl({ ...clip, thumbnail: 'http://example.test' }, true).innerHTML, /fcm-clip-thumb-none/);
+  const missing = FCM.buildClipCardEl({ url: clip.url, platform: 'kick', channel: 'fixture' }, true);
+  assert.match(missing.innerHTML, /fcm-clip-thumb-none/);
+  assert.match(missing.innerHTML, />Clip<.*Kick clip/);
+  for (const invalid of [null, 'clip', {}, { url: 'http://example.test' }]) {
+    assert.equal(FCM.buildClipCardEl(invalid, true), null, 'deferred cards reject invalid links');
+  }
+  FCM.setBadges('twitch', { global: { moderator: { 1: { image_url_1x: providerUrl } } } });
+  const youtubeBadges = [{ type: 'member', label: 'Member', url: 'https://yt3.ggpht.com/member=s48' }];
+  for (const message of [
+    { platform: 'twitch', badgesRaw: 'moderator/1', reply: { name: 'Quoted', text: 'Pog' } },
+    { platform: 'kick', badgesRaw: [{ type: 'subscriber', image_url: providerUrl }] },
+    { platform: 'youtube', youtubeBadges },
+  ]) {
+    const input = { ...message, author: 'Viewer', text: 'hello', timestamp: 10000 };
+    const ordinary = FCM.buildMessageEl(input).innerHTML;
+    const deferred = FCM.buildMessageEl(input, null, true).innerHTML;
+    assert.equal((ordinary.match(/ src="/g) || []).length, message.reply ? 2 : 1);
+    assert.equal(deferred.includes(' src="'), false, 'badge and quoted emote sources wait for visibility');
+    assert.equal(deferred.replaceAll(' data-fcm-src=', ' src='), ordinary,
+      'image deferral preserves badge labels, links, quoting, and referrer restrictions');
+    if (message.youtubeBadges) assert.ok(deferred.includes('referrerpolicy="no-referrer"'));
+  }
+  // Missing images must retain the previous text/icon fallbacks in either
+  // mode, including mixed groups containing an image at another resolution.
+  FCM.setBadges('twitch', { global: {
+    moderator: { 1: { image_url_2x: providerUrl, title: 'Moderator' } },
+    founder: { 1: { image_url_4x: providerUrl } },
+  } });
+  FCM.setBadges('kick', { subscriber: [{ months: 1, url: providerUrl }] });
+  for (const defer of [false, true]) {
+    const attr = defer ? ' data-fcm-src="' : ' src="';
+    const twitch = FCM.renderBadges('twitch', 'moderator/1,founder/1,vip/1', defer);
+    assert.equal(twitch.split(attr).length - 1, 2);
+    assert.match(twitch, /title="Moderator"/);
+    assert.match(twitch, />VIP</);
+    assert.equal(FCM.renderBadges('twitch', 'invalid,unrecognized/1', defer), '');
+    const kick = FCM.renderBadges('kick', [
+      { type: 'subscriber', count: 1 }, { type: 'subscriber', count: 3, text: 'Subscriber' },
+      { type: 'vip' }, { type: 'special_role' }, {},
+    ], defer);
+    assert.equal(kick.split(attr).length - 1, 2);
+    assert.match(kick, /Subscriber \(1 month\)/);
+    assert.match(kick, /Subscriber \(3 months\)/);
+    assert.ok(kick.includes('fcm-kbadge-icon-vip'));
+    assert.match(kick, />SPECIAL ROLE</);
+    assert.ok(kick.includes('fcm-kbadge-default'));
+    assert.equal(FCM.renderBadges('kick', [null], defer), '');
+    const quote = FCM.buildMessageEl({ platform: 'twitch', author: 'Viewer', text: 'Pog',
+      reply: { name: 'Deleted' } }, null, defer);
+    assert.ok(quote.innerHTML.includes('message unavailable'), 'unavailable replies keep their label');
+  }
+  const notice = defer => FCM.buildEventEl('twitch', 'Subscriber', null, { body: 'Pog' }, defer).innerHTML;
+  const deferredNotice = notice(true);
+  assert.ok(deferredNotice.includes(' data-fcm-src="'));
+  assert.equal(deferredNotice.includes(' src="'), false, 'event emotes wait for visibility');
+  assert.equal(deferredNotice.replace(' data-fcm-src=', ' src=').split('fcm-sys-tag').at(-1),
+    notice(false).split('fcm-sys-tag').at(-1), 'event text and image alternatives remain intact');
+  assert.equal(FCM.buildEventEl('twitch', 'Subscriber', new Set(['kick']), null, true).className.includes('fcm-hide'), true);
   const filtered = FCM.buildMessageEl({ platform: 'twitch', text: 'Pog', firstMessage: true,
     userId: '123', badgeClass: 'mod' }, new Set(['kick']));
   assert.ok(filtered.className.includes('fcm-hide'));

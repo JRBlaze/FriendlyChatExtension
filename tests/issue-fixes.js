@@ -221,9 +221,12 @@ async function run() {
   assert.equal(userCard.onUserCard('twitch', 'missing'), false);
   assert.deepEqual(calls, ['expect', true, false]); assert.equal(userCard.peekHoldUntil, 0);
 
-  // #60: the toolbar has its own row space, rather than covering author/body text.
+  // The floating toolbar shares the top edge without adding space to the row.
   const css = fs.readFileSync(path.join(ROOT, 'src/content/overlay.css'), 'utf8');
-  assert.match(css, /\.fcm-msg:has\(\.fcm-modbar\):hover[\s\S]*?padding-top:\s*30px/);
+  assert.match(css, /\.fcm-row-actions\s*\{[^}]*position:\s*absolute;[^}]*right:/);
+  assert.doesNotMatch(css, /\.fcm-msg[^{]*:(?:hover|focus-within)\s*\{[^}]*padding/);
+  assert.match(css, /\.fcm-modbar-btn\s*\{[^}]*border-radius:\s*50%/);
+  assert.match(css, /\.fcm-root\[data-modtools="false"\] \.fcm-modbar\s*\{[^}]*display:\s*none/);
   console.log('Issue #56-60 regression tests passed.');
 }
 

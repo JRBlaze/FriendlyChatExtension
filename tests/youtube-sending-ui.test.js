@@ -106,6 +106,7 @@ function fixture(options = {}) {
   FCM.BROWSER = options.browser || 'chrome';
   let onIncomingMessage;
   const feed = { onMessage(fn) { onIncomingMessage = fn; },
+    addClip(row, clip) { options.onClip(row, clip); },
     addMessage(message) { const row = element(); if (onIncomingMessage) onIncomingMessage(message, row); return row; }, onCount() {}, onPinChange() {}, addSys: text => messages.push(text), clearPlaceholder() {}, setPlaceholder() {},
     dropPlatform() {}, applyFilter() {}, destroy() {}, scrollToBottom() {}, trim() {}, resettle() {} };
   Object.assign(FCM, {
@@ -116,7 +117,8 @@ function fixture(options = {}) {
       stats: () => options.readNativeStats ? options.readNativeStats() : options.nativeStats || {} }),
     createNativeEventWatcher: () => ({ start() {}, stop() {} }), createFeed: () => feed,
     createMentionSound: options.sound ? hooks => { options.soundHooks = hooks; return options.sound; } : undefined,
-    createDisplayFont: () => ({ destroy() {}, refresh: async () => {}, size: n => n }), makeEmoteInput() {},
+    createDisplayFont: () => ({ destroy() {}, refresh: async () => {}, size: n => n }),
+    makeEmoteInput(el) { el.historyCaret = () => el.selectionStart ?? el.value.length; },
     emoteOnlyPlatform: () => options.emoteHome || null, findCheer: () => options.cheer || null, toKickMessage: text => text,
     loadSettings: async () => ({ ...FCM.DEFAULT_SETTINGS, ...storage.fcm_settings_v1, theme: 'dark', revealHighlights: false, showNativeStats: !!options.nativeStats, autoClaimBonus: false, showShareReminders: false, autoOpen: false, ...options.settings }),
     setYouTubeIdentity(name) { youtubeIdentities.push(name); },
@@ -157,6 +159,7 @@ function fixture(options = {}) {
     select: platform => target(platform).fire('click'), ready: () => youtubeHooks.onSendState(READY),
     suggestions: count => youtubeHooks.onSuggestionsChange(count),
     reply: (platform, name = 'OtherViewer', id = '') => composeHooks.onReplyTo(platform, name, id),
+    moderate: action => composeHooks.onModerate('twitch', action, { username: 'Viewer', messageId: 'selected' }),
     send: async (text = 'hello', event = {}) => { nodes.get('.fcm-input').value = text; await nodes.get('.fcm-send').fire('click', event); },
   };
 }
@@ -321,7 +324,70 @@ async function youtubePreferenceChecks() {
   assert.equal(capped.storage[key]['twitch:example'], false); capped.api.destroy();
 }
 
+function historyGeometryChecks() {
+  for (const browser of ['chrome', 'firefox']) {
+    const text = { nodeType: 3, nodeValue: 'draft', length: 5 };
+    const image = { nodeType: 1, nodeName: 'IMG', alt: 'Emote', classList: { contains: name => name === 'fcm-input-emote' } };
+    let caret = { startContainer: text, startOffset: 2, collapsed: true };
+    const selection = { rangeCount: 1, getRangeAt: () => caret, getComposedRanges: () => [caret] };
+    const root = { nodeType: 11, contains: n => n === text || n === input };
+    if (browser === 'chrome') root.getSelection = () => selection;
+    const row = { top: -14, bottom: 2 }, emote = { top: -19, bottom: 3 }, next = { top: 4, bottom: 20 };
+    let before = [row], after = [row, next], positions = [row];
+    const doc = { getSelection: () => selection, createRange() {
+      let rects;
+      return {
+        selectNodeContents(node) { assert.equal(node, input); },
+        setEnd(node, offset) { assert.equal(node, caret.startContainer); assert.equal(offset, caret.startOffset); rects = before; },
+        setEndAfter(node) { assert.equal(node, image); rects = [...before, image.box]; },
+        setStart(node, offset) { assert.equal(node, text); assert.equal(offset, 2); rects = after; },
+        collapse(toStart) { assert.equal(toStart, rects === after); rects = positions; },
+        getClientRects() { return rects; },
+      };
+    } };
+    const input = { ownerDocument: doc, getRootNode: () => root, contains: n => n === text || n === input,
+      childNodes: [text], classList: { toggle() {} }, addEventListener() {} };
+    const context = vm.createContext({ FCM: {}, document: doc });
+    context.self = context;
+    const file = path.join(ROOT, 'src/content/emote-input.js');
+    vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+    context.FCM.makeEmoteInput(input);
+    assert.equal(input.historyCaret(true), 2, 'top line can recall older messages');
+    assert.equal(input.historyCaret(false), null, 'Down moves to the next visual line');
+    before = [emote, next]; after = [next]; positions = [next];
+    assert.equal(input.historyCaret(true), null, 'scrolled content still has earlier lines');
+    assert.equal(input.historyCaret(false), 2, 'bottom line can advance history');
+    before = [{ top: 12, bottom: 38 }, { top: 36.6875, bottom: 62.6875 }];
+    after = before.slice();
+    assert.equal(input.historyCaret(true), null, 'overlapping glyph boxes at larger text sizes still span two lines');
+    assert.equal(input.historyCaret(false), null, 'Down respects the same overlap');
+    before = [emote, row]; positions = [];
+    assert.equal(input.historyCaret(true), 2, 'inline emote and adjacent text share a row');
+    positions = [row, next];
+    assert.equal(input.historyCaret(true), null, 'ambiguous soft wraps leave the arrow to the browser');
+    positions = [row]; before = [row];
+    caret.startOffset = text.length;
+    input.childNodes.push(image); text.nextSibling = image;
+    image.box = next;
+    assert.equal(input.historyCaret(true), null, 'before a wrapped emote, the preceding text box alone is misleading');
+    caret.startContainer = input; caret.startOffset = 1;
+    assert.equal(input.historyCaret(true), null, 'an element offset before the wrapped emote is also ambiguous');
+    image.box = emote;
+    assert.equal(input.historyCaret(true), 5, 'an adjacent emote on the same line permits history');
+    caret.startOffset = 2;
+    assert.equal(input.historyCaret(true), 10, 'after an inline image the offset includes its name');
+    positions = [];
+    caret.collapsed = false;
+    assert.equal(input.historyCaret(true), null, 'preserve a selection');
+    caret = { startContainer: {}, collapsed: true };
+    assert.equal(input.historyCaret(true), null, 'ignore a caret outside the input');
+    caret = null;
+    assert.equal(input.historyCaret(true), null, 'do not replace a draft without a caret');
+  }
+}
+
 async function historyChecks() {
+  historyGeometryChecks();
   const arrow = async (f, key = 'ArrowUp', modifiers = {}) => {
     let prevented = false;
     await f.input.fire('keydown', { key, preventDefault() { prevented = true; }, ...modifiers });
@@ -375,6 +441,36 @@ async function historyChecks() {
     const fresh = fixture({ browser, platform });
     assert.equal(await arrow(fresh), false, 'new channel/tab overlay has no old history');
   }
+  const wrapped = fixture();
+  await wrapped.send('first'); await wrapped.send('a wrapped second');
+  wrapped.input.value = 'unfinished draft across several lines';
+  wrapped.input.scrollHeight = 125;
+  wrapped.input.setSelectionRange(12, 12);
+  let top = false, bottom = false;
+  wrapped.input.historyCaret = up => (up ? top : bottom) ? wrapped.input.selectionStart : null;
+  assert.equal(await arrow(wrapped), false, 'Up inside a wrapped draft leaves the caret to the browser');
+  wrapped.input.setSelectionRange(3, 3); top = true;
+  assert.equal(await arrow(wrapped), true);
+  assert.equal(wrapped.input.value, 'a wrapped second');
+  assert.equal(wrapped.input.scrollTop, 125, 'reveal the caret at the end of the recalled text');
+  top = false;
+  assert.equal(await arrow(wrapped), false, 'recalled messages can be navigated too');
+  assert.equal(await arrow(wrapped, 'ArrowDown'), false, 'Down moves through a recalled message first');
+  top = true;
+  await arrow(wrapped);
+  assert.equal(wrapped.input.value, 'first');
+  wrapped.input.setSelectionRange(1, 1);
+  await arrow(wrapped);
+  assert.equal(wrapped.input.selectionStart, 1, 'further Up keeps the oldest message and caret in place');
+  bottom = true;
+  await arrow(wrapped, 'ArrowDown'); await arrow(wrapped, 'ArrowDown');
+  assert.equal(wrapped.input.value, 'unfinished draft across several lines');
+  assert.equal(wrapped.input.selectionStart, 3, 'Down restores the original editing position');
+  assert.equal(wrapped.input.scrollTop, 0, 'reveal the restored draft caret on the first line');
+  await arrow(wrapped); wrapped.input.value = 'picker write';
+  assert.equal(await arrow(wrapped, 'ArrowDown'), false, 'a picker edit ends browsing before Down');
+  assert.equal(wrapped.input.value, 'picker write');
+
   const bounded = fixture();
   for (let i = 0; i < 52; i++) await bounded.send('message ' + i);
   for (let i = 51; i >= 2; i--) { await arrow(bounded); assert.equal(bounded.input.value, 'message ' + i); }
@@ -658,6 +754,36 @@ async function run() {
   peek.api.destroy(); assert.equal(peek.youtubeIdentities.at(-1), '');
 
   await historyChecks();
+  const cards = [];
+  const clips = fixture({ onClip: (row, clip) => cards.push({ row, clip }) });
+  await clips.api.mount();
+  const find = clips.FCM.findClipLinks;
+  let parsed = 0;
+  clips.FCM.findClipLinks = text => { parsed++; return find(text); };
+  clips.api.chat({ platform: 'kick', text: 'ordinary chat with many words and emotes' });
+  assert.equal(parsed, 0, 'skip clip parsing when a message cannot contain a clip URL');
+  const msg = { platform: 'twitch', text: 'https://clips.twitch.tv/FixtureOne' };
+  clips.api.chat(msg);
+  clips.api.batch([msg, { ...msg, text: 'https://clips.twitch.tv/FixtureTwo' }]);
+  const requests = clips.commands.filter(c => c.cmd === 'clip');
+  assert.equal(requests.length, 2, 'live and replayed rows share each lookup');
+  const metadata = { url: msg.text, thumbnail: 'https://example.test/preview.jpg' };
+  clips.api.clipResult(requests[0].id, metadata);
+  clips.api.clipResult(requests[1].id, null);
+  await flush();
+  assert.deepEqual(cards.map(c => c.clip), [metadata, metadata], 'only valid results reach the feed');
+  assert.notEqual(cards[0].row, cards[1].row, 'each preview is delivered to its own row');
+  clips.api.destroy();
+  const mod = fixture(); await mod.api.mount();
+  for (const [action, feedback] of Object.entries({
+    pin: 'Pinning that message', unpin: 'Unpinning that message', timeout: 'Timing Viewer out',
+    delete: 'Deleting that message', ban: 'Banning Viewer', unban: 'Lifting the ban on Viewer',
+  })) {
+    mod.moderate(action);
+    assert.equal(mod.commands.at(-1).action, action);
+    assert.equal(mod.nodes.get('.fcm-toast').textContent, feedback + '…');
+  }
+  mod.api.destroy();
   const noticeElement = { isConnected: true, getBoundingClientRect: () => ({ top: 70, bottom: 122, height: 52 }) };
   const notice = fixture({ nativeCards: { elements: [noticeElement], top: 70, bottom: 122, left: 0, right: 360, height: 52 } });
   await notice.api.mount();

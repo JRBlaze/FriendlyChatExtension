@@ -5,6 +5,65 @@ const path = require('node:path');
 const http = require('node:http');
 const { chromium } = require(process.env.FCM_PLAYWRIGHT_PATH || 'playwright');
 const ROOT = path.resolve(__dirname, '..');
+
+// Enter through the row padding so a link, author or emote keeps its own hover behavior.
+const hoverMessage = row => row.hover({ position: { x: 8, y: 8 } });
+
+// Check viewer and moderator rows with the same layout and interaction contract.
+async function checkRowActions(row, moderator = false) {
+  const actions = row.locator('.fcm-row-actions');
+  const layout = () => row.evaluate(el => {
+    const feed = el.closest('.fcm-feed');
+    const rect = node => node && node.getBoundingClientRect().toJSON();
+    return {
+      row: rect(el), author: rect(el.querySelector('.fcm-author')), body: rect(el.querySelector('.fcm-body')),
+      previous: rect(el.previousElementSibling), next: rect(el.nextElementSibling),
+      scroll: feed.scrollTop, height: feed.scrollHeight,
+    };
+  });
+  // An earlier reply can resize the composer. Let the feed catch up with its
+  // live edge before measuring movement caused specifically by hover.
+  await row.page().waitForFunction(() => {
+    const feed = document.querySelector('#friendly-chat-merge-host').shadowRoot.querySelector('.fcm-feed');
+    return feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 2;
+  });
+  await row.scrollIntoViewIfNeeded();
+  const before = await layout();
+  await hoverMessage(row);
+  await actions.waitFor();
+  assert.deepEqual(await layout(), before, 'hover leaves the message, adjacent rows and scroll position unchanged');
+  const bar = await actions.boundingBox();
+  assert.equal(await actions.evaluate(el => getComputedStyle(el).position), 'absolute');
+  const inset = before.row.right - (bar.x + bar.width);
+  assert.ok(inset >= 0 && inset <= 16 && bar.x >= before.row.left, 'actions fit at the right edge');
+  assert.ok(bar.y <= before.row.top + 6 && bar.y + bar.height > before.row.top, 'actions overlay the top of the message');
+  assert.equal(await actions.locator('.fcm-modbar').count(), moderator ? 1 : 0);
+  assert.equal(await actions.locator('button').count(), moderator ? 6 : 2);
+  const names = moderator ? ['Delete', 'Time', 'Ban', 'Pin', 'Reply', 'Copy'] : ['Reply', 'Copy'];
+  for (const name of names) {
+    const button = actions.getByRole('button', { name: new RegExp(name, 'i') });
+    const icon = await button.evaluate(el => {
+      const { width, height } = el.getBoundingClientRect();
+      const radius = getComputedStyle(el).borderTopLeftRadius;
+      return { width, height, radius: parseFloat(radius) * (radius.endsWith('%') ? width / 100 : 1),
+        label: el.getAttribute('aria-label'), title: el.title, text: el.innerText.trim() };
+    });
+    assert.match(icon.label, new RegExp(name, 'i'));
+    assert.match(icon.title, new RegExp(name, 'i'));
+    assert.equal(icon.text, '', 'buttons use icons without visible text labels');
+    assert.ok(icon.width === icon.height && icon.width <= 32 && icon.radius >= icon.width / 2, name + ' is compact and round');
+    assert.ok(await button.locator('svg').isVisible(), name + ' has a visible icon');
+    // Check hit testing through the shadow root without dispatching moderation.
+    await button.click({ trial: true });
+  }
+  await row.page().mouse.move(1, 1);
+  await actions.waitFor({ state: 'detached' });
+  assert.deepEqual(await layout(), before, 'leaving the message releases its controls without shifting chat');
+  await hoverMessage(row);
+  await actions.waitFor();
+  return actions;
+}
+
 async function run(output) {
   fs.mkdirSync(output, { recursive: true });
   const errors = [], coverage = [], cssCoverage = [], results = [];
@@ -65,23 +124,23 @@ async function run(output) {
         await shadow.locator('.fcm-sys-event a[href="https://www.twitch.tv/target"]').waitFor();
         for (const platform of ['twitch', 'kick']) {
           const row = shadow.locator(`.fcm-msg[data-msg-id="november-${platform}"]`);
-          await row.hover();
-          const actions = row.locator('.fcm-row-actions'); await actions.waitFor({ state: 'visible' });
-          const bodyRect = await row.locator('.fcm-body').boundingBox(), barRect = await actions.boundingBox();
-          assert.ok(barRect.y >= bodyRect.y + bodyRect.height - 1, 'shortcuts never cover message text');
+          const actions = await checkRowActions(row);
           await actions.getByTitle('Copy message', { exact: true }).click();
           assert.equal(await page.evaluate(() => copied.at(-1)), 'Copy only this message.');
           await actions.getByRole('button', { name: 'Reply', exact: true }).click();
           assert.match(await input.evaluate(el => el.value), /@Viewer/);
+          await hoverMessage(row);
           await actions.getByRole('button', { name: 'Copy', exact: true }).focus();
           await page.mouse.move(900, 800);
           assert.equal(await actions.isVisible(), true, 'focused controls remain available after hover ends');
+          await input.focus();
+          await actions.waitFor({ state: 'detached' });
         }
         const modes = shadow.locator('.fcm-chatmodes'); assert.match(await modes.textContent(), /Twitch: Followers only/);
         assert.equal(await modes.evaluate(el => el.scrollWidth <= el.clientWidth), true);
         for (const theme of ['dark', 'light']) {
           await page.evaluate(theme => overlay.applyStoredSettings({ ...FCM.DEFAULT_SETTINGS, theme, autoClaimBonus: false, watchWhenLive: false }), theme);
-          await shadow.locator('.fcm-msg[data-msg-id="november-twitch"]').hover();
+          await hoverMessage(shadow.locator('.fcm-msg[data-msg-id="november-twitch"]'));
           await page.screenshot({ path: path.join(output, `${mode}-${theme}.png`) });
           results.push({ mode, theme, width: 280, selectionReplacement: true, actions: true, modes: true });
         }
@@ -95,12 +154,12 @@ async function run(output) {
     }
     assert.deepEqual(errors, []);
     const css = fs.readFileSync(path.join(ROOT, 'src/content/overlay.css'), 'utf8');
-    const rules = [...css.matchAll(/[^{}]+\{[^{}]*\}/g)].filter(match => /\.fcm-row-actions \{|\.fcm-msg:hover \.fcm-row-actions|\.fcm-chatmodes \{/.test(match[0]));
-    fs.writeFileSync(path.join(output, 'css-coverage.json'), JSON.stringify(cssCoverage));
-    assert.equal(rules.length, 3);
-    for (const rule of rules) {
-      const start = rule.index + rule[0].search(/\.fcm-/);
-      assert.ok(cssCoverage.some(entry => entry.text === css && entry.ranges.some(range => range.start <= start && range.end >= start)), 'changed CSS rule exercised: ' + rule[0].trim().slice(0, 80));
+    const selectors = [/^\.fcm-row-actions\s*\{/m, /^\.fcm-msg:hover \.fcm-row-actions/m,
+      /^\.fcm-modbar-btn\s*\{/m, /^\.fcm-modbar-btn svg\s*\{/m, /^\.fcm-chatmodes\s*\{/m];
+    for (const selector of selectors) {
+      const start = css.search(selector);
+      assert.ok(start >= 0 && cssCoverage.some(entry => entry.text === css &&
+        entry.ranges.some(range => range.start <= start && range.end >= start)), 'CSS rule exercised: ' + selector);
     }
     fs.writeFileSync(path.join(output, 'browser-coverage.json'), JSON.stringify(coverage));
     fs.writeFileSync(path.join(output, 'css-coverage.json'), JSON.stringify(cssCoverage));
@@ -108,5 +167,5 @@ async function run(output) {
     console.log('November browser checks passed: Chrome and simulated Firefox, both themes, 280px.');
   } finally { if (browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 }
-module.exports = { run };
+module.exports = { run, checkRowActions };
 if (require.main === module) run(path.resolve(process.argv[2])).catch(error => { console.error(error); process.exitCode = 1; });

@@ -153,6 +153,16 @@
     return offsetAt(el, node, offset);
   }
 
+  // Compare vertical overlap rather than text length or line height. Inline
+  // emotes and bidirectional text can give one line several different boxes.
+  function spansRows(rects) {
+    if (rects.length < 2) return false;
+    const first = rects[0], last = rects[rects.length - 1];
+    const overlap = first.bottom - last.top;
+    // Font metrics can extend a few pixels beyond the CSS line height.
+    return overlap < Math.min(first.bottom - first.top, last.bottom - last.top) / 2;
+  }
+
   // Turns a character offset back into a place a caret can sit.
   function pointAt(el, target) {
     let remaining = Math.max(0, target);
@@ -236,6 +246,30 @@
 
     el.setSelectionRange = function (start, end) {
       setCaret(el, start, end === undefined ? start : end);
+    };
+
+    // Only measured on an eligible history key. The range includes scrolled
+    // lines and wraps, and never changes the browser's actual selection.
+    el.historyCaret = function (up) {
+      const caret = selectedRange(el);
+      if (!caret?.collapsed || !el.contains(caret.startContainer)) return null;
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      if (up) {
+        // At the start of a wrapped emote Chrome can place the caret at the
+        // end of the preceding text node and report only its earlier line.
+        // Include the adjacent image when testing for a second row.
+        const { startContainer: node, startOffset: offset } = caret;
+        const next = node === el ? el.childNodes[offset] : offset === node.length && node.nextSibling;
+        if (next && isEmoteImg(next)) range.setEndAfter(next);
+        else range.setEnd(node, offset);
+      } else range.setStart(caret.startContainer, caret.startOffset);
+      if (spansRows(range.getClientRects())) return null;
+      // At a soft wrap the same offset can sit on either line. Leave that
+      // ambiguous arrow to the editor so Home then Up still moves one line.
+      range.collapse(!up);
+      if (spansRows(range.getClientRects())) return null;
+      return offsetAt(el, caret.startContainer, caret.startOffset);
     };
 
     Object.defineProperty(el, 'placeholder', {

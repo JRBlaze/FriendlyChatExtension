@@ -110,7 +110,7 @@ function fixture(options = {}) {
     }
     rows.push(item); return item;
   }
-  const builtModes = [];
+  const builtModes = [], eventModes = [];
   const FCM = {
     MAX_MESSAGES_MIN: 100, MAX_MESSAGES_MAX: 3000, MAX_MESSAGES_DEFAULT: 400, SEEN_MESSAGE_LIMIT: 12000,
     clampNumber(value, min, max, fallback) { return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback; },
@@ -126,7 +126,20 @@ function fixture(options = {}) {
       return item;
     },
     buildSysEl() { const item = row('twitch', 0); item.className = 'fcm-sys'; return item; },
-    buildEventEl() { return row('twitch'); },
+    buildClipCardEl(clip, deferImages) {
+      if (!clip) return null;
+      const card = element('a');
+      if (clip.thumbnail) {
+        const img = element('img'); img.className = 'fcm-clip-thumb';
+        img.setAttribute(deferImages ? 'data-fcm-src' : 'src', clip.thumbnail);
+        card.appendChild(img);
+      }
+      return card;
+    },
+    buildEventEl(platform, text, filter, meta, deferImages) {
+      eventModes.push(deferImages);
+      const item = row(platform); item.className = 'fcm-sys'; return item;
+    },
   };
   const sandbox = vm.createContext({ self: { FCM }, window: doc.defaultView, document: doc, Date,
     setTimeout(fn) { const key = ++id; timers.set(key, fn); return key; },
@@ -136,13 +149,185 @@ function fixture(options = {}) {
     { filename: path.join(ROOT, 'src/content/feed.js') });
   const feedEl = element(), settings = { maxMessages: options.cap || 100 }, api = FCM.createFeed(feedEl, () => settings);
   function flush() { const [key, callback] = timers.entries().next().value; timers.delete(key); callback(); }
-  return { api, feedEl, settings, doc, frames, timers, observers, resizers, rows, row, element, makeDocument, flush, builtModes,
+  return { api, feedEl, settings, doc, frames, timers, observers, resizers, rows, row, element, makeDocument, flush, builtModes, eventModes,
     observer: () => observers[observers.length - 1],
     resize() { resizers[0]?.callback(); },
   };
 }
 
+function mediaWorkTests() {
+  const f = fixture(), rows = [], operations = [];
+  let scans = 0;
+  for (let i = 0; i < 100; i++) {
+    const row = f.api.addMessage({ platform: 'twitch', images: 2 });
+    rows.push(row);
+    const find = row.querySelectorAll.bind(row);
+    row.querySelectorAll = selector => { scans++; return find(selector); };
+    for (const img of row.children) {
+      Object.defineProperty(img, 'width', { get() { operations.push('read'); return 26; } });
+      const set = img.setAttribute.bind(img);
+      img.setAttribute = (key, value) => { operations.push('write'); set(key, value); };
+    }
+  }
+  f.flush();
+  assert.equal(scans, 100, 'initial image discovery scans each row once');
+  f.observer().callback(rows.map((target, i) => ({ target, isIntersecting: i < 5 })));
+  assert.equal(scans, 105, 'the initial observer only rescans the five visible rows');
+  scans = 0;
+  for (let i = 0; i < 10; i++) {
+    f.resize();
+    f.api.resettle();
+    f.observer().deliver(rows[0], true);
+    f.observer().deliver(rows[10], false);
+  }
+  assert.equal(scans, 0, 'resizing and repeated deliveries leave unchanged rows alone');
+  operations.length = 0;
+  f.observer().callback([
+    { target: rows[5], isIntersecting: true },
+    { target: rows[0], isIntersecting: false },
+    { target: rows[1], isIntersecting: false },
+    { target: rows[2], isIntersecting: false },
+    { target: rows[2], isIntersecting: true },
+  ]);
+  assert.equal(scans, 3, 'only final state transitions scan images, even with repeated observer entries');
+  assert.deepEqual(operations.slice(0, 4), Array(4).fill('read'),
+    'every outgoing image is measured before any incoming source or outgoing style is changed');
+  assert.ok(operations.length > 4 && operations.slice(4).every(op => op === 'write'));
+  assert.equal(rows[0].children[0].getAttribute('src'), null);
+  assert.ok(rows[5].children[0].getAttribute('src'));
+  scans = 0; operations.length = 0;
+  f.doc.hidden = true; f.doc.fire('visibilitychange');
+  assert.equal(scans, 4, 'hiding suspends just the remaining visible rows');
+  assert.deepEqual(operations.slice(0, 8), Array(8).fill('read'));
+  assert.ok(operations.length > 8 && operations.slice(8).every(op => op === 'write'));
+  f.doc.hidden = false; f.doc.fire('visibilitychange');
+  assert.equal(scans, 8, 'visible images return without walking the suspended images again');
+  f.api.destroy();
+}
+
+function hiddenImageTests() {
+  const f = fixture();
+  const row = f.api.addMessage({ platform: 'kick', images: 4 });
+  const [emote, gif, badge, clip] = row.children;
+  emote.className = 'fcm-emote'; gif.className = 'fcm-gif-img';
+  badge.className = 'fcm-badge-img youtube-badge'; clip.className = 'fcm-clip-thumb';
+  const other = f.api.addMessage({ platform: 'kick', images: 1 });
+  Object.assign(f.settings, { showGifs: false, showBadges: false, showClipPreviews: false });
+  f.flush(); f.observer().deliver(row, true);
+  const active = () => row.children.map(img => img.hasAttribute('src'));
+  assert.deepEqual(active(), [true, false, false, false], 'only ordinary emotes load when other media is hidden');
+  const late = f.row().children[0]; late.className = 'fcm-clip-thumb';
+  row.appendChild(late); f.feedEl.fire('load', { target: late });
+  assert.equal(late.hasAttribute('src'), false, 'a late clip thumbnail obeys the setting on a visible row');
+  let scans = 0;
+  for (const item of [row, other]) {
+    const find = item.querySelectorAll.bind(item);
+    item.querySelectorAll = selector => { scans++; return find(selector); };
+  }
+  f.api.resettle(); f.resize();
+  assert.equal(scans, 0, 'unchanged media settings leave the images alone');
+  f.settings.showGifs = true; f.api.resettle();
+  assert.equal(scans, 1, 'a setting change only revisits active rows');
+  assert.deepEqual(active(), [true, true, false, false, false]);
+  f.settings.showBadges = true; f.api.resettle();
+  assert.deepEqual(active(), [true, true, true, false, false]);
+  f.settings.showClipPreviews = true; f.api.resettle();
+  assert.deepEqual(active(), [true, true, true, true, true], 'the original and late clip images both return');
+  f.settings.showGifs = false; f.api.resettle();
+  assert.deepEqual(active(), [true, false, true, true, true], 'disabling GIFs releases a loaded animation');
+  f.observer().deliver(row, false);
+  assert.deepEqual(active(), [false, false, false, false, false]);
+  f.observer().deliver(row, true);
+  assert.deepEqual(active(), [true, false, true, true, true], 'scrolling back respects the saved visibility choices');
+  f.api.destroy();
+  const legacy = fixture({ noObserver: true });
+  legacy.settings.showGifs = false;
+  const image = legacy.api.addMessage({ platform: 'twitch' }).children[0];
+  image.className = 'fcm-gif-img'; legacy.flush(); legacy.api.resettle();
+  assert.ok(image.getAttribute('src'), 'CSS still controls GIFs without observation support');
+  legacy.api.destroy();
+}
+
+function clipArrivalTests() {
+  const clip = { thumbnail: 'https://example.test/late.gif' };
+  const f = fixture(), plain = () => f.api.addMessage({ platform: 'kick', images: 0 });
+  const pending = plain(), late = plain();
+  f.api.addClip(pending, clip);
+  const thumb = pending.querySelector('img');
+  assert.equal(thumb.hasAttribute('src'), false, 'a cached clip waits for its row');
+  f.flush();
+  f.observer().deliver(pending, true);
+  assert.equal(thumb.getAttribute('src'), clip.thumbnail);
+  f.api.addClip(late, null);
+  assert.equal(late.children.length, 0);
+  f.api.addClip(late, {});
+  assert.equal(late.children.length, 1, 'a card can still display without an image');
+  assert.equal(f.observer().rows.has(late), false);
+  f.api.addClip(late, clip);
+  assert.equal(f.observer().rows.has(late), true, 'first media on an attached row starts observation');
+  assert.equal(late.querySelector('img').hasAttribute('src'), false);
+  f.observer().deliver(late, true);
+  f.api.addClip(late, clip);
+  const active = () => late.querySelectorAll('img').map(img => img.hasAttribute('src'));
+  assert.deepEqual(active(), [true, true], 'a late clip on a visible row preserves existing media');
+  f.observer().deliver(late, false);
+  f.api.addClip(late, clip);
+  assert.deepEqual(active(), [false, false, false], 'an offscreen thumbnail has no initial request');
+  f.settings.showClipPreviews = false; f.api.resettle();
+  f.observer().deliver(late, true);
+  f.api.addClip(late, clip);
+  assert.deepEqual(active(), [false, false, false, false], 'a setting changed during lookup applies before loading');
+  f.settings.showClipPreviews = true; f.api.resettle();
+  assert.deepEqual(active(), [true, true, true, true]);
+  const discarded = plain();
+  f.api.clear();
+  f.api.addClip(late, clip); f.api.addClip(discarded, clip);
+  assert.equal(late.children.length, 5);
+  assert.equal(discarded.children.length, 0, 'discarded and cleared rows ignore outstanding lookups');
+  assert.equal(f.observer().rows.size, 0);
+  for (let i = 0; i < 20; i++) plain();
+  f.flush();
+  f.feedEl.fire('wheel'); f.feedEl.scrollTop = 0; f.feedEl.fire('scroll');
+  const reading = f.feedEl.children[0];
+  f.api.addClip(reading, clip);
+  assert.equal(f.api.isPinned(), false, 'adding a clip never interrupts scrollback');
+  f.api.destroy(); f.api.addClip(reading, clip);
+  assert.equal(reading.children.length, 1, 'destroy ignores a late clip on a still-attached row');
+  const legacy = fixture({ noObserver: true });
+  const fallback = legacy.api.addMessage({ platform: 'kick', images: 0 });
+  legacy.flush(); legacy.api.addClip(fallback, clip);
+  assert.equal(fallback.querySelector('img').getAttribute('src'), clip.thumbnail);
+  assert.equal(fallback.querySelector('img').hasAttribute('loading'), false, 'fallback keeps the renderer loading mode');
+  legacy.api.destroy();
+}
+
+function pointerCleanupTests() {
+  const f = fixture();
+  const pending = (doc, expected) => {
+    for (const type of ['pointerup', 'pointercancel']) assert.equal(doc.listenerCount(type), expected, type);
+  };
+  for (const type of ['pointerup', 'pointercancel']) {
+    f.feedEl.fire('pointerdown'); pending(f.doc, 1);
+    f.doc.fire(type); pending(f.doc, 0);
+  }
+  f.feedEl.fire('pointerdown');
+  f.api.clear(); pending(f.doc, 0);
+  f.feedEl.fire('pointerdown');
+  const popup = f.makeDocument();
+  f.feedEl.ownerDocument = popup; f.api.resettle();
+  pending(f.doc, 0);
+  f.feedEl.fire('pointerdown'); pending(popup, 1);
+  f.api.destroy(); pending(popup, 0);
+  f.feedEl.fire('pointerdown'); pending(popup, 0);
+  const detached = fixture();
+  detached.feedEl.ownerDocument = null; detached.feedEl.fire('pointerdown'); detached.api.destroy();
+}
+
 function run() {
+  mediaWorkTests();
+  hiddenImageTests();
+  clipArrivalTests();
+  pointerCleanupTests();
   const f = fixture();
   for (let i = 0; i < 400; i++) f.api.addMessage({ platform: 'twitch', messageId: `m${i}`, images: 8 });
   assert.equal(f.api.addMessage({ platform: 'twitch', messageId: 'm0', images: 8 }), null,
@@ -210,8 +395,15 @@ function run() {
   f.feedEl.ownerDocument = unsupportedDoc; f.api.resettle();
   assert.equal(f.observer().disconnected, true);
   assert.equal(img.getAttribute('src'), src, 'unsupported documents retain the existing rendering fallback');
+  f.api.addSys('plain'); f.flush();
+  const withoutObserver = f.api.addMessage({ platform: 'kick', images: 1 }); f.flush();
   f.feedEl.ownerDocument = oldDoc; f.api.resettle();
+  assert.equal(f.observer().rows.size, 99, 'existing image rows return to observation when support resumes');
+  assert.equal(withoutObserver.children[0].getAttribute('src'), null, 'rows built in the fallback are also suspended');
+  assert.equal(img.getAttribute('src'), null);
+  f.observer().deliver(last, true); assert.equal(img.getAttribute('src'), src);
   f.api.addEvent('twitch', 'notice'); f.flush();
+  assert.deepEqual(f.eventModes, [true], 'event images use the same deferral mode as messages');
   f.api.addSys('status'); f.flush();
   f.feedEl.ownerDocument = { ...oldDoc, defaultView: null }; f.api.resettle();
   f.feedEl.ownerDocument = null; f.api.resettle();
@@ -283,6 +475,9 @@ function run() {
   assert.equal(availabilityWork.filter(item => item === 'read feed').length, 1,
     'one observer batch reads feed availability once for all visible rows');
   assert.equal(availabilityWork[0], 'read feed', 'feed availability is read before any image mutations');
+  availabilityWork.length = 0;
+  sharedRows.forEach(item => item.children.forEach(target => shared.feedEl.fire('load', { target })));
+  assert.deepEqual(availabilityWork, [], 'image loads reuse visibility state without layout reads or source writes');
   shared.doc.hidden = true; shared.doc.fire('visibilitychange');
   availabilityWork.length = 0;
   shared.doc.hidden = false; shared.doc.fire('visibilitychange');
@@ -361,6 +556,8 @@ function run() {
   const untouched = fallback.api.addMessage({ platform: 'twitch' }); fallback.flush();
   assert.equal(fallback.builtModes[0], false, 'unsupported feeds preserve the renderer default');
   fallback.api.resettle(); assert.ok(untouched.children[0].getAttribute('src'));
+  fallback.api.addEvent('twitch', 'notice'); fallback.flush();
+  assert.deepEqual(fallback.eventModes, [false], 'event images keep their sources in the fallback');
   fallback.doc.hidden = true; fallback.doc.fire('visibilitychange');
   assert.ok(untouched.children[0].getAttribute('src')); fallback.api.destroy();
   const selection = fixture();
