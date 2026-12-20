@@ -146,18 +146,34 @@ async function settled(page, { current = false } = {}) {
 
 async function measure(page, total, cap, current) {
   const renderMs = await page.evaluate(({ total, cap }) => fixture.populate(total,cap), { total, cap });
-  await settled(page, { current });
-  const value = await page.evaluate(() => fixture.snapshot());
+  await settled(page, { current: true });
+  const value = await page.evaluate(() => {
+    // Count work independently of machine speed, after the insertion timer
+    // stops. No image in this stable viewport needs to be suspended or restored.
+    const rows = [...fixture.feedEl.children];
+    let resettleImageScans = 0;
+    const find = Element.prototype.querySelectorAll;
+    function countImages(selector) {
+      if (selector === 'img') resettleImageScans++;
+      return find.call(this, selector);
+    }
+    try {
+      for (const row of rows) row.querySelectorAll = countImages;
+      for (let i = 0; i < 10; i++) fixture.feed.resettle();
+    } finally {
+      for (const row of rows) delete row.querySelectorAll;
+    }
+    return { ...fixture.snapshot(), resettleImageScans };
+  });
   assert.equal(value.messages,total,'Every message is counted, including the long-session soak');
   assert.equal(value.rows,Math.min(total,cap),'The configured row cap remains exact');
   assert.equal(value.totalImages,value.rows*20,'The actual renderer preserves every emote');
   assert.ok(value.loadedImages>0,'Local raster emotes decode successfully');
-  if (current) {
-    assert.ok(value.activeImages<value.totalImages/2,'Offscreen emotes have no active image source');
-    assert.equal(value.visibleActiveImages,value.visibleImages,'Visible rows keep their emotes');
-    assert.equal(value.visibleLoadedImages,value.visibleImages,'Every visible emote decodes successfully');
-    assert.ok(value.scrollHeight-value.scrollTop-value.clientHeight<=3,'The newest message is fully in view');
-  } else assert.equal(value.activeImages,value.totalImages,'The HEAD baseline keeps all retained image sources');
+  assert.ok(value.activeImages<value.totalImages/2,'Offscreen emotes have no active image source');
+  assert.equal(value.visibleActiveImages,value.visibleImages,'Visible rows keep their emotes');
+  assert.equal(value.visibleLoadedImages,value.visibleImages,'Every visible emote decodes successfully');
+  assert.ok(value.scrollHeight-value.scrollTop-value.clientHeight<=3,'The newest message is fully in view');
+  if (current) assert.equal(value.resettleImageScans,0,'Unchanged layouts never rescan row images');
   return { total,cap,renderMs,...value };
 }
 
@@ -244,6 +260,46 @@ async function regressions(page, context, label) {
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => fixture.snapshot().rows),0,'Clear/destroy cannot revive a queued or observed row');
   return {reading,restored,nativeHiddenDocumentCheck:hidden};
+}
+
+async function mediaSettings(page) {
+  await page.evaluate(() => {
+    const { feed } = fixture;
+    feed.clear();
+    const src = location.origin + '/fixture/animated.gif';
+    FCM.setBadges('twitch', { global: { subscriber: { 1: { image_url_1x: src } } } });
+    const row = feed.addMessage({ platform: 'twitch', author: 'fixture', text: 'LocalDance',
+      badgesRaw: 'subscriber/1', reply: { name: 'Quoted', text: 'LocalDance' } });
+    // Exercise the production GIF box with local raster data only.
+    row.querySelector('.fcm-body img').className = 'fcm-gif-img';
+    // HTTPS thumbnail requests are fulfilled by the local raster route.
+    feed.addClip(row, { url: 'https://fixture.invalid/first', thumbnail: 'https://fixture.invalid/first.gif' });
+  });
+  await page.waitForFunction(() => fixture.snapshot().visibleLoadedImages === 4);
+  const counts = await page.evaluate(() => {
+    const { feed, feedEl, shadow, settings } = fixture;
+    const root = shadow.querySelector('.fcm-root');
+    function show(value) {
+      for (const [key, setting] of [['gifs', 'showGifs'], ['badges', 'showBadges'], ['clips', 'showClipPreviews']]) {
+        root.dataset[key] = String(value);
+        settings[setting] = value;
+      }
+      feed.resettle();
+      return feedEl.querySelectorAll('img[src]').length;
+    }
+    const hidden = show(false);
+    const quoteVisible = !!feedEl.querySelector('.fcm-replyto img[src]');
+    feed.addClip(feedEl.firstElementChild, {
+      url: 'https://fixture.invalid/late', thumbnail: 'https://fixture.invalid/late.gif',
+    });
+    const deferredClips = feedEl.querySelectorAll('.fcm-clip-thumb[data-fcm-src]:not([src])').length;
+    const shown = show(true);
+    return { hidden, quoteVisible, deferredClips, shown };
+  });
+  assert.deepEqual(counts, { hidden: 1, quoteVisible: true, deferredClips: 2, shown: 5 },
+    'Hidden media, including a late thumbnail, stays suspended while the quoted emote remains active');
+  await page.waitForFunction(() => fixture.snapshot().visibleLoadedImages === 5);
+  return counts;
 }
 
 async function geometry(page) {
@@ -393,10 +449,12 @@ async function run() {
               :await measure(page,total,cap,current);
             entries[current?'current':'baseline'].push(value);
             console.log(mode.label+' '+(current?'current':'HEAD')+' '+total+' messages: '
-              +value.activeImages+'/'+value.totalImages+' active image sources; '+Math.round(value.renderMs)+' ms insertion');
+              +value.activeImages+'/'+value.totalImages+' active image sources; '+Math.round(value.renderMs)+' ms insertion; '
+              +value.resettleImageScans+' image scans on 10 unchanged layout refreshes');
           }
           await page.screenshot({path:path.join(output,mode.label+'-'+(current?'current':'baseline')+'.png')});
           if(current) {
+            entries.mediaSettings=await mediaSettings(page);
             entries.geometry=await geometry(page);
             await measure(page,400,400,true);
             entries.regressions=await regressions(page,context,mode.label);

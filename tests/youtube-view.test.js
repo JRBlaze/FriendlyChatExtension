@@ -15,7 +15,7 @@ function element(tag = 'div') {
     removeEventListener() {}, focus() {}, remove() {}, setAttribute(key, value) { this[key] = value; },
     setSelectionRange(start) { this.selectionStart = start; },
     getBoundingClientRect() { return { left: 0, top: 0, right: 240, bottom: 120, width: 240, height: 120 }; },
-    matches(selector) { return selector.startsWith('.') && this.classList.contains(selector.slice(1)); },
+    matches(selector) { return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.tagName === selector.toUpperCase(); },
     closest(selector) { return this.matches(selector) ? this : this.parentElement && this.parentElement.closest(selector); },
     querySelectorAll(selector) { return this.children.flatMap(child => [...(child.matches?.(selector) ? [child] : []), ...(child.querySelectorAll?.(selector) || [])]); },
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
@@ -37,7 +37,7 @@ function fixture() {
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
     chrome: { storage: { sync: { get: async () => ({}) } } },
-    document: { createElement: element, createTextNode: text => ({ nodeType: 3, textContent: text }) }, navigator: { clipboard: { writeText: async name => { if (context.rejectCopy) throw Error('Clipboard unavailable'); context.copied = name; } } }, window: { getSelection: () => null, open: (...args) => { context.opened = args; } } });
+    document: { createElement: element, createElementNS: (_, tag) => element(tag), createTextNode: text => ({ nodeType: 3, textContent: text }) }, navigator: { clipboard: { writeText: async name => { if (context.rejectCopy) throw Error('Clipboard unavailable'); context.copied = name; } } }, window: { getSelection: () => null, open: (...args) => { context.opened = args; } } });
   context.self = context;
   for (const file of ['src/shared/namespace.js', 'src/shared/constants.js', 'src/shared/util.js',
     'src/shared/irc.js', 'src/shared/youtube.js', 'src/shared/emote-parsers.js', 'src/content/render.js', 'src/content/compose.js']) {
@@ -244,22 +244,24 @@ async function run() {
       { seconds: 600, username: 'Active', userId: '', messageId: 'native' }]);
     const ban = bar.children[2];
     ban.fire('click');
-    assert.equal(ban.textContent, 'Ban?'); assert.equal(moderation.length, 0);
+    assert.match(ban.getAttribute('aria-label'), /Press again to ban Active/); assert.equal(moderation.length, 0);
     ban.fire('click');
-    assert.equal(ban.textContent, 'Ban');
+    assert.equal(ban.getAttribute('aria-label'), ban.title);
+    assert.match(ban.title, /^Ban Active from/);
     assert.deepEqual(JSON.parse(JSON.stringify(moderation.pop())), [platform, 'ban',
       { username: 'Active', userId: '', messageId: 'native' }]);
     ban.fire('click');
     const disarm = timers.findLast(timer => timer.ms === 3000 && timer.fn);
     assert.ok(disarm); disarm.fn();
-    assert.equal(ban.textContent, 'Ban'); assert.equal(bar.dataset.armed, '');
+    assert.equal(ban.getAttribute('aria-label'), ban.title);
+    assert.match(ban.title, /^Ban Active from/); assert.equal(ban.dataset.armed, '');
     assert.equal(moderation.length, 0, 'the first ban click expires without an action');
     delete source.dataset.msgId;
     assert.equal(compose.modBarFor(source).children.length, 2, 'missing message ID offers no delete');
     FCM.QUICK_TIMEOUT_SECONDS = 3600;
-    assert.equal(compose.modBarFor(source).children[0].textContent, '1h');
+    assert.match(compose.modBarFor(source).children[0].title, /out for 1h/);
     FCM.QUICK_TIMEOUT_SECONDS = 5;
-    assert.equal(compose.modBarFor(source).children[0].textContent, '5s');
+    assert.match(compose.modBarFor(source).children[0].title, /out for 5s/);
     FCM.QUICK_TIMEOUT_SECONDS = 600;
     allowModeration = false;
     assert.equal(compose.modBarFor(source), null);

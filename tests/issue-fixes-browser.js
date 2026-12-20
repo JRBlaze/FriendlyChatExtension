@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require(process.env.FCM_PLAYWRIGHT_PATH || 'playwright');
+const { checkRowActions } = require('./issues-88-91-browser');
 const ROOT = path.resolve(__dirname, '..');
 const output = path.resolve(process.argv[2] || 'issue-fixes-artifacts');
 
@@ -105,26 +106,32 @@ async function run() {
       assert.equal(await page.evaluate(() => window.dropClicks), 1);
       await page.locator('#fixture-drop').evaluate(el => el.remove());
 
-      // #60: controls are above the author and body at wide/narrow widths.
-      await page.locator('.devbar [data-act="site-twitch"]').click();
+      // #60: moderator and viewer icons share a floating group at both widths.
+      await page.evaluate(() => switchSite('twitch'));
       await page.locator('.devbar [data-act="mods"]').click();
-      await page.evaluate(() => overlay.chat({ platform: 'twitch', author: 'fixtureuser', messageId: 'mod-fixture', text: 'A message that stays readable under its moderation controls.', timestamp: Date.now() }));
-      for (const width of ['wide', 'narrow']) {
+      await page.evaluate(() => {
+        overlay.applyStoredSettings({ ...FCM.view.settings, autoClaimBonus: false, watchWhenLive: false, animations: false });
+        overlay.chat({ platform: 'twitch', author: 'fixtureuser', messageId: 'mod-fixture',
+          text: 'A message long enough to wrap across several lines in the narrow column.' });
+        overlay.chat({ platform: 'twitch', author: 'nextuser', messageId: 'next-fixture', text: 'The next message stays put.' });
+      });
+      const row = page.locator('.fcm-msg[data-msg-id="mod-fixture"]');
+      for (const [width, expected] of [['wide', 460], ['narrow', 260]]) {
         await page.locator(`.devbar [data-act="${width}"]`).click();
-        const row = page.locator('.fcm-msg[data-platform="twitch"]').last();
-        await row.hover();
-        await row.locator('.fcm-modbar').waitFor();
-        const boxes = await row.evaluate(el => {
-          const bar = el.querySelector('.fcm-modbar').getBoundingClientRect();
-          return { bottom: bar.bottom, texts: ['.fcm-author', '.fcm-body'].map(sel => el.querySelector(sel).getBoundingClientRect().top) };
-        });
-        assert.ok(boxes.texts.every(top => top >= boxes.bottom), 'toolbar clears message and author');
+        await page.waitForFunction(expected => {
+          const panel = document.querySelector('#friendly-chat-merge-host').shadowRoot.querySelector('.fcm-panel');
+          return Math.abs(panel.getBoundingClientRect().width - expected) <= 2;
+        }, expected);
+        await checkRowActions(row, true);
       }
       await page.screenshot({ path: path.join(output, `${mode}-moderation.png`) });
       await page.locator('.devbar [data-act="burst"]').click();
-      const newest = page.locator('.fcm-msg').last();
-      await newest.hover();
-      await newest.locator('.fcm-modbar').waitFor();
+      await page.evaluate(() => overlay.chat({ platform: 'twitch', author: 'fixtureuser',
+        messageId: 'live-edge', text: 'The last message stays put too.' }));
+      const newest = page.locator('.fcm-msg[data-msg-id="live-edge"]');
+      await newest.waitFor();
+      assert.ok(await newest.evaluate(el => el.closest('.fcm-feed').scrollTop > 0), 'the burst fills a scrolling feed');
+      await checkRowActions(newest, true);
       await page.waitForTimeout(650);
       assert.equal(await newest.locator('.fcm-modbar').isVisible(), true, 'bottom-row toolbar stays reachable');
 

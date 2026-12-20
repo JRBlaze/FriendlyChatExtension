@@ -2454,11 +2454,12 @@
      * asked about shares the same promise.
      */
     function previewClips(el, msg) {
-      if (!el || !msg || settings.showClipPreviews === false) return;
+      // Every supported clip URL has a slash. Skip tokenization and the
+      // per-message duplicate set on ordinary conversation.
+      if (!el || !msg || settings.showClipPreviews === false || !String(msg.text).includes('/')) return;
       FCM.findClipLinks(msg.text).forEach((link) => {
         lookupClip(link).then((clip) => {
-          const card = clip && FCM.buildClipCardEl(clip);
-          if (card) el.appendChild(card);
+          if (clip) feed.addClip(el, clip);
         });
       });
     }
@@ -2953,31 +2954,37 @@
     // Text only, scoped to this overlay/channel visit. Never persist drafts or
     // restore old destination/reply metadata when recalling a sent message.
     const sentHistory = [];
-    let historyIndex = -1, historyDraft = '';
+    let historyIndex = -1, historyDraft = null;
     function resetHistoryBrowse() {
       historyIndex = -1;
-      historyDraft = '';
+      historyDraft = null;
     }
     function recallSent(e) {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false;
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing
         || destroyed || sendEl.disabled || replyTo.size || !sentHistory.length) return false;
+      const older = e.key === 'ArrowUp';
       // Picker insertions can change the draft without an input event.
       if (historyIndex >= 0 && inputEl.value !== sentHistory[historyIndex]) resetHistoryBrowse();
+      if (historyIndex < 0 && !older) return false;
+      const caret = inputEl.historyCaret(older);
+      if (caret === null) return false;
+      e.preventDefault();
+      if (older && historyIndex === 0) return true;
       if (historyIndex < 0) {
-        if (e.key === 'ArrowDown') return false;
-        historyDraft = inputEl.value;
+        historyDraft = { text: inputEl.value, caret };
         historyIndex = sentHistory.length;
       }
-      e.preventDefault();
-      if (e.key === 'ArrowUp') historyIndex = Math.max(0, historyIndex - 1);
-      else historyIndex++;
-      if (historyIndex === sentHistory.length) {
-        inputEl.value = historyDraft;
-        resetHistoryBrowse();
-      } else inputEl.value = sentHistory[historyIndex];
-      inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+      historyIndex += older ? -1 : 1;
+      const restore = historyIndex === sentHistory.length;
+      const text = restore ? historyDraft.text : sentHistory[historyIndex];
+      const position = restore ? historyDraft.caret : text.length;
+      inputEl.value = text;
+      inputEl.setSelectionRange(position, position);
+      if (restore) resetHistoryBrowse();
       refreshSendNote();
+      // A programmatic selection can stay offscreen in a scrollable editor.
+      inputEl.scrollTop = restore ? 0 : inputEl.scrollHeight;
       return true;
     }
 
@@ -3319,10 +3326,15 @@
           onModerate: (platform, action, opts) => {
             onCommand({ cmd: 'moderate', id: `m${++sendSeq}`, platform, action, opts });
             const who = opts.username;
-            toast(action === 'delete' ? `Deleting that message…`
-              : action === 'unban' ? `Lifting the ban on ${who}…`
-                : action === 'ban' ? `Banning ${who}…`
-                  : `Timing ${who} out…`);
+            const feedback = {
+              pin: 'Pinning that message…',
+              unpin: 'Unpinning that message…',
+              delete: 'Deleting that message…',
+              unban: `Lifting the ban on ${who}…`,
+              ban: `Banning ${who}…`,
+              timeout: `Timing ${who} out…`,
+            };
+            toast(feedback[action]);
           },
         });
         themeWatcher = FCM.watchSiteTheme(

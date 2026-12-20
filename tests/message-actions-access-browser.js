@@ -131,6 +131,70 @@ async function run(output) {
           await page.screenshot({ path: path.join(output, `${mode}-${touch ? 'touch' : 'keyboard'}-${theme}.png`) });
           results.push({ mode, touch, theme, width: 280, passed: true });
         }
+        if (touch) {
+          await input.focus();
+          await page.evaluate(() => {
+            const root = document.getElementById('friendly-chat-merge-host').shadowRoot;
+            root.querySelector('.fcm-panel').style.setProperty('width', '240px', 'important');
+            overlay.applyStoredSettings({ ...FCM.view.settings, animations: false });
+            overlay.setModerator('twitch', true);
+            overlay.chat({ platform: 'twitch', author: 'Mod', messageId: 'touch-mod',
+              text: 'Touch to show the controls on this narrow message.' });
+          });
+          const row = host.locator('[data-msg-id="touch-mod"]');
+          await row.waitFor();
+          await page.waitForFunction(() => {
+            const feed = document.getElementById('friendly-chat-merge-host').shadowRoot.querySelector('.fcm-feed');
+            return feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 2;
+          });
+          const commands = () => page.evaluate(() => (window.commands || []).filter(c => c.cmd === 'moderate'));
+          const before = await row.boundingBox();
+          // A finger on the text will be directly over Pin when the buttons
+          // appear. A synthetic click from the first tap must not pin anything.
+          const x = before.x + before.width - 110, y = before.y + 8;
+          await page.touchscreen.tap(x, y);
+          const pin = row.locator('.fcm-modbar-pin');
+          await pin.waitFor();
+          const hit = await pin.boundingBox();
+          assert.ok(x > hit.x && x < hit.x + hit.width && y > hit.y && y < hit.y + hit.height,
+            JSON.stringify({ x, y, hit, before, after: await row.boundingBox() }));
+          assert.equal((await commands()).length, 0);
+          assert.deepEqual(await row.boundingBox(), before);
+          const buttons = await row.locator('.fcm-row-actions button').evaluateAll(nodes =>
+            nodes.map(node => node.getBoundingClientRect().toJSON()));
+          assert.equal(buttons.length, 6);
+          assert.ok(buttons.every(b => b.left >= before.x && b.right <= before.x + before.width && b.width >= 32));
+          await pin.tap();
+          assert.deepEqual((await commands()).map(c => c.action), ['pin']);
+          assert.match(await host.locator('.fcm-toast').innerText(), /Pinning/);
+          const ban = row.locator('.fcm-modbar-ban');
+          await ban.tap();
+          assert.equal((await commands()).length, 1);
+          assert.match(await ban.getAttribute('aria-label'), /Press again to ban/);
+          await ban.tap();
+          assert.deepEqual((await commands()).map(c => c.action), ['pin', 'ban']);
+          await row.focus();
+          await page.evaluate(() => overlay.applyStoredSettings({ ...FCM.view.settings, modHoverTools: false }));
+          assert.equal(await pin.isVisible(), false);
+          assert.equal(await row.locator('.fcm-modbar-reply').isVisible(), true);
+          await page.evaluate(() => {
+            overlay.applyStoredSettings({ ...FCM.view.settings, modHoverTools: true });
+            overlay.chat({ platform: 'twitch', author: 'TapUser', messageId: 'touch-name', text: 'Short' });
+          });
+          const nameRow = host.locator('[data-msg-id="touch-name"]');
+          await nameRow.locator('.fcm-author').tap();
+          await host.locator('.fcm-um').waitFor();
+          assert.equal((await commands()).length, 2, 'an overlapping name tap still opens its menu');
+        } else {
+          await page.evaluate(() => {
+            overlay.setModerator('twitch', true);
+            overlay.chat({ platform: 'twitch', author: 'Viewer', messageId: 'desktop-mod', text: 'A hover test.' });
+          });
+          const message = host.locator('[data-msg-id="desktop-mod"]');
+          await message.hover({ position: { x: 6, y: 9 } });
+          await message.locator('.fcm-modbar-timeout').hover();
+          await message.locator('.fcm-modbar-delete').hover();
+        }
         const notes = await context.newPage(); await notes.goto(origin + '/src/releases/notes.html');
         assert.equal(await notes.locator('section h2').first().textContent(), 'Version ' + version);
         for (const version of ['1.23.12', '1.23.13', '1.23.14']) assert.equal(await notes.getByRole('heading', { name: 'Version ' + version, exact: true }).count(), 1);

@@ -970,7 +970,7 @@
     return map ? map[version] : null;
   }
 
-  function renderTwitchBadges(badgesTag = '') {
+  function renderTwitchBadges(badgesTag, sourceAttribute) {
     if (!badgesTag) return '';
     const rendered = [];
     badgesTag.split(',').forEach((entry) => {
@@ -982,7 +982,7 @@
       const img = badge && (badge.image_url_1x || badge.image_url_2x || badge.image_url_4x);
       if (img) {
         const title = (badge && badge.title) || setId;
-        rendered.push(`<img class="fcm-badge-img" src="${FCM.escapeHtml(img)}"`
+        rendered.push(`<img class="fcm-badge-img" ${sourceAttribute}="${FCM.escapeHtml(img)}"`
           + ` alt="${FCM.escapeHtml(setId)}" title="${FCM.escapeHtml(title)}">`);
         return;
       }
@@ -1093,7 +1093,7 @@
    * does: "Subscriber" for a type, but Kick's caption for a gifter says how
    * many. A subscriber's months are added, the way Kick's own tooltip has it.
    */
-  function renderKickBadges(badges = []) {
+  function renderKickBadges(badges, sourceAttribute) {
     if (!Array.isArray(badges) || !badges.length) return '';
     const rendered = badges.map((badge) => {
       if (!badge || typeof badge !== 'object') return '';
@@ -1111,7 +1111,7 @@
       const imageUrl = kickBadgeImageUrl(badge)
         || (type === 'subscriber' ? kickSubscriberBadgeUrl(months) : '');
       if (imageUrl) {
-        return `<img class="fcm-badge-img" src="${FCM.escapeHtml(imageUrl)}"`
+        return `<img class="fcm-badge-img" ${sourceAttribute}="${FCM.escapeHtml(imageUrl)}"`
           + ` alt="${FCM.escapeHtml(label)}" title="${FCM.escapeHtml(title)}">`;
       }
       const icon = kickBadgeIcon(type, badge, title);
@@ -1122,15 +1122,16 @@
     return rendered.length ? `<span class="fcm-badges">${rendered.join('')}</span>` : '';
   }
 
-  FCM.renderBadges = function (platform, badgesRaw) {
+  FCM.renderBadges = function (platform, badgesRaw, deferImages = false) {
+    const sourceAttribute = deferImages ? 'data-fcm-src' : 'src';
     if (platform === 'youtube') {
       const badges = FCM.youtube.sanitizeBadges(badgesRaw);
       return badges.length ? '<span class="fcm-badges">' + badges.map(badge =>
-        `<img class="fcm-badge-img youtube-badge" src="${FCM.escapeHtml(badge.url)}"`
+        `<img class="fcm-badge-img youtube-badge" ${sourceAttribute}="${FCM.escapeHtml(badge.url)}"`
         + ` alt="" role="img" aria-label="${FCM.escapeHtml(badge.label)}" title="${FCM.escapeHtml(badge.label)}" referrerpolicy="no-referrer">`).join('') + '</span>' : '';
     }
-    if (platform === 'twitch') return renderTwitchBadges(String(badgesRaw || ''));
-    return renderKickBadges(Array.isArray(badgesRaw) ? badgesRaw : []);
+    if (platform === 'twitch') return renderTwitchBadges(String(badgesRaw || ''), sourceAttribute);
+    return renderKickBadges(Array.isArray(badgesRaw) ? badgesRaw : [], sourceAttribute);
   };
 
   // ── Row builders ────────────────────────────────────────────────────────────
@@ -1147,11 +1148,11 @@
    * and trimmed to one line by CSS rather than by cutting the text, so nothing
    * is lost from the title.
    */
-  function replyContextHtml(platform, reply) {
+  function replyContextHtml(platform, reply, deferImages) {
     if (!reply || !reply.name) return '';
     const name = FCM.escapeHtml(`@${reply.name}`);
     const quoted = reply.text
-      ? FCM.renderMessageBody(platform, reply.text, {}).html
+      ? FCM.renderMessageBody(platform, reply.text, {}, deferImages).html
       : '<span class="fcm-replyto-gone">message unavailable</span>';
     return '<span class="fcm-replyto" aria-label="Replying to">'
       + '<span class="fcm-replyto-icon" aria-hidden="true">&#8617;</span>'
@@ -1182,7 +1183,7 @@
    * @returns {HTMLElement|null} null for anything that is not a clip worth a
    *   card, so the row simply keeps its link
    */
-  FCM.buildClipCardEl = function (clip) {
+  FCM.buildClipCardEl = function (clip, deferImages = false) {
     if (!clip || typeof clip !== 'object') return null;
     if (!/^https:\/\//i.test(String(clip.url || ''))) return null;
     const platform = clip.platform === 'kick' ? 'kick' : 'twitch';
@@ -1191,8 +1192,9 @@
     el.href = String(clip.url);
     el.target = '_blank';
     el.rel = 'noopener noreferrer';
+    const sourceAttribute = deferImages ? 'data-fcm-src' : 'src';
     const thumb = /^https:\/\//i.test(String(clip.thumbnail || ''))
-      ? `<img class="fcm-clip-thumb" src="${FCM.escapeHtml(clip.thumbnail)}" alt="" loading="lazy">`
+      ? `<img class="fcm-clip-thumb" ${sourceAttribute}="${FCM.escapeHtml(clip.thumbnail)}" alt="" loading="lazy">`
       : '<span class="fcm-clip-thumb fcm-clip-thumb-none" aria-hidden="true">&#9654;</span>';
     const bits = [
       platform === 'kick' ? 'Kick clip' : 'Twitch clip',
@@ -1246,7 +1248,7 @@
     // The per-badge labels already say MOD/SUB/VIP, so the summary chip is only
     // rendered when nothing else identified the role — otherwise every Kick row
     // reads "SUBSUBname".
-    const badgeHtml = FCM.renderBadges(platform, platform === 'youtube' ? msg.youtubeBadges : msg.badgesRaw);
+    const badgeHtml = FCM.renderBadges(platform, platform === 'youtube' ? msg.youtubeBadges : msg.badgesRaw, deferImages);
     const chip = (platform !== 'youtube' && !badgeHtml && msg.badgeClass)
       ? `<span class="fcm-chip fcm-chip-${msg.badgeClass}">${msg.badgeClass.toUpperCase()}</span>`
       : '';
@@ -1278,7 +1280,7 @@
     }
 
     const highlightTag = highlighted ? '<span class="fcm-highlight-tag">HIGHLIGHTED</span>' : '';
-    el.innerHTML = highlightTag + replyContextHtml(platform, msg.reply)
+    el.innerHTML = highlightTag + replyContextHtml(platform, msg.reply, deferImages)
       + `<span class="fcm-dot fcm-dot-${platform}"></span>`
       + time
       + firstTag
@@ -1332,12 +1334,12 @@
    * @param {object} [meta] { body, emoteMap, emotes } — the viewer's own half
    *   of the event and whatever the platform said about the emotes in it
    */
-  FCM.buildEventEl = function (platform, text, activeFilter, meta) {
+  FCM.buildEventEl = function (platform, text, activeFilter, meta, deferImages = false) {
     const el = document.createElement('div');
     el.className = `fcm-sys fcm-sys-event${activeFilter && !activeFilter.has(platform) ? ' fcm-hide' : ''}`;
     el.dataset.platform = platform;
     const said = meta && meta.body
-      ? ` <span class="fcm-sys-said">${FCM.renderMessageBody(platform, meta.body, meta).html}</span>`
+      ? ` <span class="fcm-sys-said">${FCM.renderMessageBody(platform, meta.body, meta, deferImages).html}</span>`
       : '';
     el.innerHTML = `<span class="fcm-sys-time">${FCM.ftime()}</span>`
       + '<span class="fcm-sys-tag">EVENT</span>'

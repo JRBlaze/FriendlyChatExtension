@@ -15791,8 +15791,8 @@ suites.modstrip = function () {
         for (let n = this; n; n = n.parentElement) if (n.matchesClass(sel)) return n;
         return null;
       },
-      // A selector list, because the strip asks what it is covering with one.
       matchesClass(sel) {
+        if (sel === 'path') return this.tagName === 'PATH';
         return String(sel).split(',').some((one) => {
           const s = one.trim();
           return s.startsWith('.') && classes.has(s.slice(1));
@@ -15845,7 +15845,7 @@ suites.modstrip = function () {
   const timers = [];
   const sandbox = makeSandbox({
     chrome: { storage: { sync: { get: async () => ({}) } } },
-    document: { createElement: (t) => fakeEl(t) },
+    document: { createElement: (t) => fakeEl(t), createElementNS: (_, tag) => fakeEl(tag) },
     window: { getSelection: () => null },
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
@@ -15881,8 +15881,12 @@ suites.modstrip = function () {
   const twitchRow = row('twitch');
   const bar = compose.modBarFor(twitchRow);
   ok(bar, 'modstrip: a moderator gets a strip on a row from the chat they moderate');
-  const labels = bar.children.map((b) => b.textContent);
-  eq(labels, ['\u2715', '10m', 'Ban', 'Pin'], 'modstrip: delete, one timeout, ban, and a Twitch pin shortcut');
+  const icons = strip => strip.children.map(button => button.dataset.action);
+  eq(icons(bar), ['delete', 'timeout', 'ban', 'pin'], 'modstrip: delete, one timeout, ban, and a Twitch pin shortcut');
+  for (const button of bar.children) {
+    ok(button.querySelector('path').getAttribute('d') && !button.textContent, 'modstrip: icon only');
+    eq(button.getAttribute('aria-label'), button.title, 'modstrip: accessible description matches the tooltip');
+  }
 
   bar.children[0].click();
   eq(actions.pop(), {
@@ -15899,25 +15903,29 @@ suites.modstrip = function () {
   const ban = bar.children[2];
   ban.click();
   eq(actions.length, 0, 'modstrip: one press does not ban');
-  eq(ban.textContent, 'Ban?', 'modstrip: it asks instead');
+  eq(ban.getAttribute('aria-label'), 'Press again to ban Someone', 'modstrip: it asks instead');
+  const path = ban.querySelector('path');
+  const armedIcon = path.getAttribute('d');
   ban.click();
   eq(actions.pop(), {
     platform: 'twitch', action: 'ban', opts: { username: 'Someone', userId: 'u1', messageId: 'm1' },
   }, 'modstrip: the second press bans');
-  eq(ban.textContent, 'Ban', 'modstrip: and the button is back to its word');
+  ok(path.getAttribute('d') !== armedIcon, 'modstrip: original icon returns');
+  eq(ban.title, 'Ban Someone from Twitch chat', 'modstrip: normal tooltip restored');
 
   // Left armed, it disarms itself.
   ban.click();
-  eq(ban.textContent, 'Ban?', 'modstrip: armed again');
+  eq(path.getAttribute('d'), armedIcon, 'modstrip: armed again');
   const disarm = timers.filter((t) => t.fn).pop();
   ok(disarm && disarm.ms === 3000, 'modstrip: with a short fuse');
   disarm.fn();
-  eq(ban.textContent, 'Ban', 'modstrip: that puts it back on its own');
+  eq(ban.getAttribute('aria-label'), 'Ban Someone from Twitch chat', 'modstrip: expiry restores label');
+  ok(path.getAttribute('d') !== armedIcon, 'modstrip: expiry restores icon');
   eq(actions.length, 0, 'modstrip: without banning anyone');
 
   // No message id — a replayed line, say — and there is nothing to delete.
   const noId = compose.modBarFor(row('twitch', { messageId: '' }));
-  eq(noId.children.map((b) => b.textContent), ['10m', 'Ban'],
+  eq(icons(noId), ['timeout', 'ban'],
     'modstrip: a row with no message id offers no delete');
 
   // The other chat, which this viewer does not moderate, gets nothing.
@@ -15949,7 +15957,7 @@ suites.modstrip = function () {
 
     const kickBar = c2.modBarFor(kickRow);
     ok(kickBar, 'modstrip: a Kick moderator gets the strip on a Kick row');
-    eq(kickBar.children.map((b) => b.textContent), ['✕', '10m', 'Ban'],
+    eq(icons(kickBar), ['delete', 'timeout', 'ban'],
       'modstrip: with the same three actions');
     contains(kickBar.children[1].title, 'Kick',
       'modstrip: named for the platform the row is from');
@@ -15968,75 +15976,22 @@ suites.modstrip = function () {
   feedEl.fire('mouseover', { target: author });
   eq(hovered.querySelectorAll('.fcm-modbar').length, 1, 'modstrip: and only one');
 
-  // ── Standing aside for the message underneath ──
-  //
-  // The strip is drawn over the top-right corner of the row, which on a short
-  // message is exactly where its emotes are. An emote under the strip cannot be
-  // pointed at, and pointing at one is how the overlay shows it larger — so the
-  // strip goes for as long as the pointer is on something it is covering.
-  //
-  // The geometry here is the real thing measured in Chrome: a 340px row, the
-  // strip 101px wide at top: 2px; right: 6px, and a 26px emote at the end of
-  // the line, half under it.
-  {
-    const r = row('twitch');
-    r.rect = { left: 0, top: 0, width: 340, height: 26 };
-    const emote = fakeEl('img');
-    emote.className = 'fcm-emote';
-    emote.rect = { left: 245, top: 3, width: 26, height: 20 };
-    r.appendChild(emote);
-
-    feedEl.fire('mouseover', { target: r.querySelector('.fcm-author') });
-    const strip = r.querySelector('.fcm-modbar');
-    ok(strip, 'modstrip: the row grew a strip to stand aside with');
-    strip.rect = { left: 233, top: 2, width: 101, height: 20 };
-
-    const move = (x, y) => feedEl.fire('mousemove', { target: strip, clientX: x, clientY: y });
-
-    feedEl.fire('mousemove', { target: r, clientX: 60, clientY: 13 });
-    eq(strip.dataset.yield, '', 'modstrip: a pointer elsewhere in the row covers nothing');
-
-    // Inside the strip, but over one of its own buttons with nothing under it.
-    move(320, 12);
-    eq(strip.dataset.yield, '', 'modstrip: and inside the strip over nothing, it holds its ground');
-
-    // Inside the strip and inside the emote it is drawn over.
-    move(258, 12);
-    eq(strip.dataset.yield, '1', 'modstrip: over an emote it is covering, it stands aside');
-
-    move(320, 12);
-    eq(strip.dataset.yield, '', 'modstrip: and comes straight back when the pointer leaves');
-
-    // An armed Ban must not be able to vanish out from under the pointer: the
-    // press that confirms it has to stay deliverable.
-    const armed = strip.querySelector('.fcm-modbar-ban');
-    armed.click();
-    eq(armed.textContent, 'Ban?', 'modstrip: armed');
-    move(258, 12);
-    eq(strip.dataset.yield, '', 'modstrip: an armed strip does not stand aside, whatever it covers');
-
-    // And when the arm runs out on its own, the question is put again rather
-    // than waiting for a pointer that may never move again.
-    const fuse = timers.filter((t) => t.fn).pop();
-    ok(fuse && fuse.ms === 3000, 'modstrip: the arm has its usual fuse');
-    fuse.fn();
-    eq(armed.textContent, 'Ban', 'modstrip: which disarms it');
-    eq(strip.dataset.yield, '1',
-      'modstrip: and it stands aside again without the pointer having moved');
-    eq(actions.length, 0, 'modstrip: none of which banned anybody');
-  }
-
-  // A row with nothing under the strip never stands aside, so a moderator on an
-  // ordinary line of text keeps all three buttons wherever they point.
-  {
-    const plain = row('twitch');
-    plain.rect = { left: 0, top: 0, width: 340, height: 26 };
-    feedEl.fire('mouseover', { target: plain.querySelector('.fcm-author') });
-    const strip = plain.querySelector('.fcm-modbar');
-    strip.rect = { left: 233, top: 2, width: 101, height: 20 };
-    feedEl.fire('mousemove', { target: strip, clientX: 258, clientY: 12 });
-    eq(strip.dataset.yield, '', 'modstrip: a row with nothing underneath keeps its strip');
-  }
+  // Active rows share one icon group. Pointer travel inside the row does
+  // not trigger per-pixel geometry reads or rebuild an armed button.
+  const shortcuts = hovered.querySelector('.fcm-row-actions');
+  const strip = hovered.querySelector('.fcm-modbar');
+  eq(strip.parentElement === shortcuts, true, 'modstrip: same floating group as viewer actions');
+  const armed = strip.querySelector('.fcm-modbar-ban');
+  armed.click();
+  let measurements = 0;
+  strip.getBoundingClientRect = () => { measurements++; };
+  for (let x = 0; x < 340; x++) feedEl.fire('mousemove', { target: strip, clientX: x, clientY: 12 });
+  eq(measurements, 0, 'modstrip: no per-pixel geometry checks');
+  feedEl.fire('mouseover', { target: armed });
+  eq(armed.dataset.armed, '1', 'modstrip: moving among icons keeps the confirmation');
+  timers.filter(t => t.fn).pop().fn();
+  eq(armed.dataset.armed, '', 'modstrip: disarms without a second press');
+  eq(actions.length, 0, 'modstrip: no action just by hovering');
 
   FCM.setViewSettings({ ...FCM.DEFAULT_SETTINGS, modHoverTools: false });
   const quiet = row('twitch');

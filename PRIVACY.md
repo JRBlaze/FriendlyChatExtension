@@ -210,9 +210,9 @@ user interaction to enable audio there.
 
 ### Copying messages
 
-Choosing **Copy message** in a chat row's menu writes only that message's body to
-your system clipboard, with emote names as text and spaces where Twitch or Kick
-emotes need to be separated for pasting. It omits the author, timestamp,
+Choosing the **Copy** icon or **Copy message** in the menu writes only that
+message's body to your system clipboard. It copies emote names as text and adds
+spaces where Twitch or Kick emotes need to be separated for pasting. It omits the author, timestamp,
 badges and reply header. This action does not read the clipboard, send or paste
 a message, or add message history to extension storage, sync or backups. Your
 current draft is unchanged. You choose where to paste the copied text.
@@ -222,8 +222,9 @@ current draft is unchanged. You choose where to paste the copied text.
 The composer keeps up to 50 recently sent message texts in the current tab's
 memory so Up/Down can recall them for editing or an explicit resend. It keeps
 texts accepted by at least one destination, excluding uncertain YouTube sends
-and Cheers; consecutive identical texts use one entry. The draft you were typing
-is held while browsing and restored when you move back past the newest entry.
+and Cheers. Consecutive identical texts use one entry. Your unfinished draft
+and its cursor position stay in the tab's memory while you browse. Moving back
+past the newest entry restores both.
 This history is discarded when the overlay is destroyed, including on channel
 navigation or page reload. It is not written to extension storage, synced,
 included in backups or sent to any service by recalling it. A resend uses the

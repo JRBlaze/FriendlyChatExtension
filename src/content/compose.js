@@ -1094,22 +1094,32 @@
       }
     }
 
-    // Viewer actions do not depend on moderator standing or its preference.
-    // Keep these in a separate row band so no message or mod control is covered.
+    // Build shortcuts only for the hovered or focused row. The viewer
+    // shortcuts remain available independently of moderation permissions.
     function ensureRowActions(row) {
-      if (!row || row.querySelector('.fcm-row-actions')) return;
+      if (!row) return;
+      const existing = row.querySelector('.fcm-row-actions');
+      if (existing) return existing;
       const platform = row.dataset.platform;
       const target = targetOf(row);
       if (!FCM.REPLY_PLATFORMS.includes(platform) || !target.username) return;
+
+      // Clamp the top edge for partially scrolled messages. Read geometry
+      // once on entry, before inserting anything into the feed.
+      const room = row.getBoundingClientRect().top - feedEl.getBoundingClientRect().top;
       const bar = document.createElement('span');
       bar.className = 'fcm-row-actions';
+      if (room < 24) bar.style.top = `${-room}px`;
       bar.setAttribute('role', 'group');
       bar.setAttribute('aria-label', 'Message actions');
-      bar.appendChild(stripButton('Reply', `Reply on ${FCM.PLATFORM_META[platform].name}`, () => {
+      bar.appendChild(stripButton('reply', `Reply on ${FCM.PLATFORM_META[platform].name}`, () => {
         if (!row.classList.contains('fcm-deleted')) insertMention(target.username, platform, target.messageId);
-      }));
-      bar.appendChild(stripButton('Copy', 'Copy message', () => copyMessage(row)));
+      }, 'Reply'));
+      bar.appendChild(stripButton('copy', 'Copy message', () => copyMessage(row), 'Copy'));
+      const moderation = modTools() && modBarFor(row);
+      if (moderation) bar.appendChild(moderation);
       row.appendChild(bar);
+      return bar;
     }
 
     function openMenu(event, authorEl) {
@@ -1255,20 +1265,38 @@
       keepMenuInPanel();
     }
 
-    // ── The strip on a message, for moderators ────────────────────────────────
-    //
-    // The menu holds everything, and everything is three clicks away: the
-    // name, then a section, then the button. A moderator dealing with a busy
-    // chat wants the ordinary actions on the message itself, the way the
-    // sites' own chats draw them — so a strip of delete, timeout and ban
-    // appears on whichever row the pointer is over, for the chats this viewer
-    // actually moderates.
-    //
-    // Built when a row is first hovered rather than when it is rendered. The
-    // feed holds hundreds of rows and most are never pointed at, and whether
-    // this viewer moderates can change after a row was drawn — the strip has
-    // to answer for the moment it is looked at, not the moment the message
-    // arrived.
+    // All paths are extension constants. Message data goes only into DOM
+    // properties, never into SVG markup.
+    const icons = {
+      reply: 'M10 5 3 12l7 7v-5c5 0 8 1 11 5-1-7-4-10-11-10z',
+      copy: 'M9 9h12v12H9z M15 6V3H3v12h3',
+      delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+      timeout: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
+      ban: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M5 5l14 14',
+      confirm: 'M4 12l5 5L20 6',
+      pin: 'M6 3h12M8 3v7l-3 3v2h14v-2l-3-3V3M12 15v7',
+    };
+
+    function setIcon(btn, action, title, label = title) {
+      let path = btn.querySelector('path');
+      if (!path) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('stroke-linecap', 'round');
+        path = document.createElementNS(ns, 'path');
+        svg.appendChild(path);
+        btn.appendChild(svg);
+      }
+      path.setAttribute('d', icons[action]);
+      btn.title = title;
+      btn.setAttribute('aria-label', label);
+    }
 
     // Whether the strip is wanted at all. Read each time, because it is a
     // setting and settings change under an open panel.
@@ -1287,16 +1315,16 @@
       };
     }
 
-    function stripButton(label, title, run, extraClass) {
+    function stripButton(action, title, run, label) {
       const btn = document.createElement('button');
-      btn.className = `fcm-modbar-btn${extraClass ? ` ${extraClass}` : ''}`;
+      btn.className = `fcm-modbar-btn fcm-modbar-${action}`;
       btn.type = 'button';
-      btn.textContent = label;
-      btn.title = title;
+      btn.dataset.action = action;
+      setIcon(btn, action, title, label);
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        run(btn);
+        run();
       });
       return btn;
     }
@@ -1321,188 +1349,95 @@
       bar.setAttribute('role', 'group');
       bar.setAttribute('aria-label', `Moderate ${target.username} on ${meta.name}`);
 
-      if (target.messageId) {
-        bar.appendChild(stripButton('\u2715', `Delete this message (${meta.name})`, () => {
-          onModerate(platform, 'delete', Object.assign({}, target));
-        }, 'fcm-modbar-delete'));
+      function act(action, extra) {
+        if (modTools() && canModerate(platform)) onModerate(platform, action, { ...extra, ...target });
       }
-      bar.appendChild(stripButton(pretty, `Time ${target.username} out for ${pretty} (${meta.name})`, () => {
-        onModerate(platform, 'timeout', Object.assign({ seconds }, target));
-      }, 'fcm-modbar-timeout'));
 
-      // Two presses: the first arms it and says so, the second bans. A wrong
-      // first press costs nothing and expires on its own.
-      let armTimer = null;
-      bar.appendChild(stripButton('Ban', `Ban ${target.username} from ${meta.name} chat`, (btn) => {
-        if (btn.dataset.armed === '1') {
+      if (target.messageId) {
+        bar.appendChild(stripButton('delete', `Delete this message (${meta.name})`, () => act('delete')));
+      }
+      bar.appendChild(stripButton('timeout', `Time ${target.username} out for ${pretty} (${meta.name})`,
+        () => act('timeout', { seconds })));
+
+      const banTitle = `Ban ${target.username} from ${meta.name} chat`;
+      let armTimer;
+      const ban = stripButton('ban', banTitle, () => {
+        if (armTimer) {
           clearTimeout(armTimer);
-          btn.dataset.armed = '';
-          // Marked on the strip as well as the button, so the question "is
-          // anything armed in here" is a property read on the element already in
-          // hand rather than a query, on an event that arrives per pixel.
-          bar.dataset.armed = '';
-          btn.textContent = 'Ban';
-          onModerate(platform, 'ban', Object.assign({}, target));
+          disarm();
+          act('ban');
           return;
         }
-        btn.dataset.armed = '1';
-        bar.dataset.armed = '1';
-        btn.textContent = 'Ban?';
-        btn.title = `Press again to ban ${target.username}`;
-        clearTimeout(armTimer);
-        armTimer = setTimeout(() => {
-          btn.dataset.armed = '';
-          bar.dataset.armed = '';
-          btn.textContent = 'Ban';
-          btn.title = `Ban ${target.username} from ${meta.name} chat`;
-          // Arming held the strip in place whatever it was covering, so the
-          // question has to be put again now that it is no longer armed. Nothing
-          // else will ask it: the arm running out is not a pointer event, and a
-          // pointer that has not moved for three seconds may not move again.
-          recheckYield(row, bar);
-        }, BAN_ARM_MS);
-      }, 'fcm-modbar-ban'));
-      if (platform === 'twitch' && target.messageId) {
-        bar.appendChild(stripButton('Pin', 'Pin this message on Twitch for 5 minutes (replaces the current pin)', () => {
-          onModerate(platform, 'pin', Object.assign({ seconds: 300 }, target));
-        }, 'fcm-modbar-pin'));
+        ban.dataset.armed = '1';
+        setIcon(ban, 'confirm', `Press again to ban ${target.username}`);
+        armTimer = setTimeout(disarm, BAN_ARM_MS);
+      });
+      function disarm() {
+        armTimer = null;
+        ban.dataset.armed = '';
+        setIcon(ban, 'ban', banTitle);
       }
-
+      bar.appendChild(ban);
+      if (platform === 'twitch' && target.messageId) {
+        bar.appendChild(stripButton('pin', 'Pin this message on Twitch for 5 minutes (replaces the current pin)',
+          () => act('pin', { seconds: 300 })));
+      }
       return bar;
     }
 
-    // ── Standing aside for the message underneath ─────────────────────────────
-    //
-    // The strip is drawn over the top-right corner of the row, which on a short
-    // message is where its emotes are. An emote under the strip cannot be
-    // pointed at, and pointing at one — holding still over it for a second — is
-    // how the overlay shows it larger. So the strip does here what the whole
-    // panel does for the site's own menus: it gets out of the way of the thing
-    // the viewer is actually trying to reach, for exactly as long as they are
-    // reaching for it.
-    //
-    // Everything the strip can cover that a viewer would want to reach. A link
-    // and a clip card have to be clickable, and an emote and a GIF have to be
-    // pointable, or the strip has quietly taken something away from every
-    // moderator that every other viewer still has.
-    const COVERABLE = '.fcm-emote,.fcm-gif,.fcm-link,.fcm-clip,.fcm-author';
-
-    // Where the pointer was last seen in the feed. Kept because two of the
-    // moments this has to be reconsidered are not pointer events at all — a ban
-    // disarming itself, a strip being built — and both need an answer to "what
-    // is under the pointer" when the pointer is not moving.
-    let pointerX = NaN;
-    let pointerY = NaN;
-
-    // Whether this feed has ever grown a strip. A viewer who moderates neither
-    // chat never does, and for them the pointer handler below is a boolean and
-    // nothing else — it is the one listener here that arrives per pixel.
-    let anyStrip = false;
-
-    /**
-     * Whether the pointer is inside something the strip is drawn over.
-     *
-     * The strip's own box is tested first, and it is nearly always the answer:
-     * a pointer somewhere else in the row is covering nothing, and that check is
-     * one rectangle rather than one per emote.
-     */
-    function coveringAt(row, bar, x, y) {
-      const box = bar.getBoundingClientRect();
-      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return false;
-      for (const el of row.querySelectorAll(COVERABLE)) {
-        const r = el.getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+    // One pair of delegated listeners per interaction. Leave the controls in
+    // place while moving between a row and its buttons, including via Tab.
+    function enterRow(e) {
+      const bar = ensureRowActions(e.target.closest('.fcm-msg'));
+      if (!bar || e.type !== 'mouseover') return;
+      // When an icon would appear directly under a pointer that landed on
+      // a link or preview, keep the original target. No per-pixel listener.
+      let covered = false;
+      if (e.target.closest('.fcm-author,.fcm-link,.fcm-clip,.fcm-emote,.fcm-gif')) {
+        const box = bar.getBoundingClientRect();
+        covered = e.clientX >= box.left && e.clientX <= box.right
+          && e.clientY >= box.top && e.clientY <= box.bottom;
       }
-      return false;
+      bar.classList.toggle('fcm-yield', covered);
     }
 
-    /**
-     * Puts the strip aside, or brings it back.
-     *
-     * Hidden outright rather than made click-through. A strip that is still
-     * painted but takes no clicks is worse than one that is gone: it still looks
-     * like a thing to press, and the press falls through to whatever is beneath
-     * it — which on a username is the user menu opening, carrying Ban and the
-     * timeout presets, in answer to a press of a moderation button.
-     *
-     * Never while one of its buttons is armed or holds focus. A Ban waiting for
-     * its second press must not be able to vanish out from under the pointer,
-     * and a strip reached by keyboard is not one the pointer is anywhere near.
-     */
-    function updateYield(row, bar, x, y) {
-      if (bar.dataset.armed === '1') { bar.dataset.yield = ''; return; }
-      const active = panel.ownerDocument && panel.ownerDocument.activeElement;
-      if (active && bar.contains(active)) { bar.dataset.yield = ''; return; }
-      bar.dataset.yield = coveringAt(row, bar, x, y) ? '1' : '';
+    function leaveRow(e) {
+      const row = e.target.closest('.fcm-msg');
+      if (!row || row.contains(e.relatedTarget)) return;
+      if (row.matches(e.type === 'mouseout' ? ':focus-within' : ':hover')) return;
+      row.querySelector('.fcm-row-actions')?.remove();
     }
 
-    // The same question, asked from somewhere that has no event to read the
-    // pointer off. A strip that has never seen the pointer stays as it is.
-    function recheckYield(row, bar) {
-      if (!row || !bar || !Number.isFinite(pointerX)) return;
-      updateYield(row, bar, pointerX, pointerY);
-    }
-
-    function ensureModBar(row, x, y) {
-      if (!row || row.querySelector('.fcm-modbar')) return;
-      if (!modTools()) return;
-      const bar = modBarFor(row);
-      if (!bar) return;
-      row.appendChild(bar);
-      anyStrip = true;
-      // Decided before the pointer has moved again, because it may never move
-      // again: someone who brought the pointer to rest on an emote and stopped
-      // would otherwise have the strip drawn straight over it, and the preview
-      // they were waiting for cancelled by the strip arriving. Which is the bug,
-      // one frame later.
-      if (Number.isFinite(x)) updateYield(row, bar, x, y);
-    }
-
-    // mouseover rather than mouseenter, because only the former bubbles — one
-    // listener on the feed, not one per row.
-    feedEl.addEventListener('mouseover', (e) => {
-      const row = e.target.closest ? e.target.closest('.fcm-msg') : null;
-      ensureRowActions(row);
-      if (row) ensureModBar(row, e.clientX, e.clientY);
-    });
-
-    feedEl.addEventListener('focusin', (e) => {
-      ensureRowActions(e.target.closest('.fcm-msg'));
-    });
+    feedEl.addEventListener('mouseover', enterRow);
+    feedEl.addEventListener('mouseout', leaveRow);
+    feedEl.addEventListener('focusin', enterRow);
+    feedEl.addEventListener('focusout', leaveRow);
 
     // Touch has no hover. A completed tap focuses the row, revealing the same
     // controls as keyboard focus. Native links/buttons keep their own focus.
     feedEl.addEventListener('pointerup', (e) => {
       if (e.pointerType !== 'touch') return;
       const row = e.target.closest('.fcm-msg');
-      if (!row || e.target.closest('a,button')) return;
+      if (!row || e.target.closest('a,button,.fcm-author')) return;
       ensureRowActions(row);
       row.focus({ preventScroll: true });
     });
 
-    // mousemove as well as mouseover, because moving *within* the Ban button
-    // raises no mouseover at all — and a pointer travelling across the strip
-    // towards an emote underneath it is doing exactly that. This is the event
-    // that has the coordinates while the strip is the thing being pointed at.
-    //
-    // The work is a rectangle test against the strip, and only on a row that
-    // has one; the per-element pass beyond it runs on the few rows where the
-    // pointer is genuinely over the strip.
-    feedEl.addEventListener('mousemove', (e) => {
-      pointerX = e.clientX;
-      pointerY = e.clientY;
-      if (!anyStrip) return;
-      const row = e.target.closest ? e.target.closest('.fcm-msg') : null;
-      const bar = row && row.querySelector('.fcm-modbar');
-      if (bar) updateYield(row, bar, e.clientX, e.clientY);
-    }, { passive: true });
+    // Touch browsers can hit-test a synthetic click *after* pointerup has
+    // placed a button under the finger. The tap that reveals the controls
+    // must never activate one. Leave actual buttons, links and names alone.
+    feedEl.addEventListener('touchend', (e) => {
+      if (e.cancelable && e.target.closest('.fcm-msg') && !e.target.closest('a,button,.fcm-author')) {
+        e.preventDefault();
+      }
+    }, { passive: false });
 
     // One delegated listener for every username in the feed, rather than a
     // handler on each of the hundreds of rendered rows.
     feedEl.addEventListener('click', (e) => {
       // The strip's own buttons handle themselves and stop the event; this is
       // for a click landing on the strip's padding.
-      if (e.target.closest && e.target.closest('.fcm-modbar')) return;
+      if (e.target.closest('.fcm-row-actions')) return;
       const author = e.target.closest('.fcm-author');
       if (author) openMenu(e, author);
       else closeMenu();

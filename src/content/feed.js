@@ -54,6 +54,7 @@
     let gestureAt = 0;
     let pointerAt = 0;
     let pointerHeld = false;
+    let pointerDocument = null;
     // Set whenever this feed changes its own rows, and cleared by the next look
     // at the scroll position. What it buys is explained in notePinState: a
     // reading taken across a change the feed made itself cannot be compared
@@ -118,30 +119,53 @@
       return !mediaDocument.hidden && feedEl.clientHeight > 0;
     }
 
-    function mediaActive(row, entry, available) {
-      return entry.visible && (available === undefined ? mediaAvailable() : available)
-        && !row.classList.contains('fcm-hide');
+    // Match the three media controls in overlay.css. Keep the links, labels
+    // and deferred URLs so toggling a setting also works on retained messages.
+    function hiddenImages() {
+      const settings = getSettings(), selectors = [];
+      if (settings.showGifs === false) selectors.push('.fcm-gif-img');
+      if (settings.showBadges === false) selectors.push('.fcm-badge-img');
+      if (settings.showClipPreviews === false) selectors.push('.fcm-clip-thumb');
+      return selectors.join(',');
     }
 
-    function updateMedia(row, entry, available) {
-      const active = mediaActive(row, entry, available);
-      const images = row.querySelectorAll('img');
-      if (active) images.forEach(restoreImage);
-      else suspendImages(images);
+    function imageEnabled(img, entry) {
+      return entry.active && (!entry.hidden || !img.matches(entry.hidden));
+    }
+
+    // A resize can leave every row in the same state. Only visit image nodes
+    // when their row actually switches state. Gather both directions first so
+    // every outgoing box is read before any source or style changes the layout.
+    function updateMedia(rows, available) {
+      const outgoing = [], incoming = [], hidden = hiddenImages();
+      for (const row of rows) {
+        const entry = mediaRows.get(row);
+        const active = entry.visible && available && !row.classList.contains('fcm-hide');
+        if (entry.active === active && (!active || entry.hidden === hidden)) continue;
+        entry.active = active;
+        entry.hidden = hidden;
+        row.querySelectorAll('img').forEach(img => {
+          if (imageEnabled(img, entry)) incoming.push(img);
+          else outgoing.push(img);
+        });
+      }
+      if (outgoing.length) suspendImages(outgoing);
+      incoming.forEach(restoreImage);
     }
 
     function refreshMedia() {
       if (destroyed) return;
       bindMediaDocument();
       if (!mediaObserver) return;
-      const available = mediaAvailable();
-      mediaRows.forEach((entry, row) => updateMedia(row, entry, available));
+      updateMedia(mediaRows.keys(), mediaAvailable());
     }
 
     function bindMediaDocument() {
       const doc = feedEl.ownerDocument || document;
       const win = doc.defaultView || window;
+      if (pointerDocument && pointerDocument !== doc) clearPointer();
       if (doc === mediaDocument && win === mediaWindow) return;
+      const resuming = mediaDocument && !mediaObserver;
       if (mediaObserver) mediaObserver.disconnect();
       if (mediaDocument) mediaDocument.removeEventListener('visibilitychange', refreshMedia);
       mediaDocument = doc;
@@ -155,20 +179,30 @@
       }
       mediaObserver = new win.IntersectionObserver((entries) => {
         if (destroyed || generation !== mediaGeneration) return;
-        const available = mediaAvailable();
+        // Several intersections for a row can arrive together. Only its final
+        // position should decide whether an image starts or stops loading.
+        const changed = [];
         entries.forEach((result) => {
           const entry = mediaRows.get(result.target);
-          if (!entry) return;
+          if (!entry || entry.visible === result.isIntersecting) return;
           entry.visible = result.isIntersecting;
-          updateMedia(result.target, entry, available);
+          changed.push(result.target);
         });
+        if (changed.length) updateMedia(changed, mediaAvailable());
       }, { root: feedEl, rootMargin: '128px 0px' });
       doc.addEventListener('visibilitychange', refreshMedia);
+      // A document without observers kept no row records. On return, include
+      // images that arrived while the feed was using the fallback.
+      if (resuming) {
+        for (const row of feedEl.children) {
+          if (row.querySelector('img')) mediaRows.set(row, { visible: false, active: true });
+        }
+      }
       mediaRows.forEach((entry, row) => {
         entry.visible = false;
-        updateMedia(row, entry);
         mediaObserver.observe(row);
       });
+      updateMedia(mediaRows.keys(), false);
     }
 
     function watchMedia(row) {
@@ -181,9 +215,9 @@
         return;
       }
       if (!images.length) return;
-      const entry = { visible: false };
-      mediaRows.set(row, entry);
-      updateMedia(row, entry);
+      mediaRows.set(row, { visible: false, active: false });
+      // New rows are detached. A late clip can already be on screen.
+      suspendImages(images, row.isConnected);
       mediaObserver.observe(row);
     }
 
@@ -191,6 +225,11 @@
       if (!mediaRows.delete(row)) return;
       suspendImages(row.querySelectorAll('img'), false);
       if (mediaObserver) mediaObserver.unobserve(row);
+    }
+
+    function deferImages() {
+      const ownerWindow = (feedEl.ownerDocument || document).defaultView || window;
+      return typeof ownerWindow.IntersectionObserver === 'function';
     }
 
     function limit() {
@@ -434,19 +473,31 @@
     // document the feed is in at the time, because the pointer leaves the feed
     // during a scrollbar drag and the window is a different document once the
     // panel is popped out — and only until it arrives, so nothing accumulates.
-    function releasePointer() {
+    // The release and cancellation listeners form a pair. Leaving either on
+    // the document would keep an old channel's feed alive after navigation.
+    function clearPointer() {
       pointerHeld = false;
+      if (!pointerDocument) return;
+      pointerDocument.removeEventListener('pointerup', releasePointer, true);
+      pointerDocument.removeEventListener('pointercancel', releasePointer, true);
+      pointerDocument = null;
+    }
+
+    function releasePointer() {
+      clearPointer();
       // The scroll that the release itself settles is still the viewer's.
       noteGesture();
     }
     feedEl.addEventListener('pointerdown', () => {
+      if (destroyed) return;
+      clearPointer();
+      pointerDocument = feedEl.ownerDocument;
+      if (!pointerDocument) return;
       pointerHeld = true;
       pointerAt = Date.now();
       noteGesture();
-      const doc = feedEl.ownerDocument;
-      if (!doc) return;
-      doc.addEventListener('pointerup', releasePointer, { once: true, capture: true });
-      doc.addEventListener('pointercancel', releasePointer, { once: true, capture: true });
+      pointerDocument.addEventListener('pointerup', releasePointer, true);
+      pointerDocument.addEventListener('pointercancel', releasePointer, true);
     }, { passive: true, capture: true });
 
     function flush() {
@@ -592,7 +643,9 @@
       if (!destroyed && row) {
         const entry = mediaRows.get(row);
         if (entry) {
-          if (!mediaActive(row, entry)) suspendImage(event.target);
+          // Use the latest observer/resize decision instead of forcing a layout
+          // read for each image in a burst of loads.
+          if (!imageEnabled(event.target, entry)) suspendImage(event.target);
         }
         else watchMedia(row);
       }
@@ -719,9 +772,7 @@
 
       addMessage(msg, activeFilter) {
         if (msg.messageId && !rememberSeen(msg.platform, msg.messageId)) return null;
-        const ownerWindow = (feedEl.ownerDocument || document).defaultView || window;
-        const deferImages = typeof ownerWindow.IntersectionObserver === 'function';
-        const el = FCM.buildMessageEl(msg, activeFilter, deferImages);
+        const el = FCM.buildMessageEl(msg, activeFilter, deferImages());
         queue(el);
         msgCount++;
         if (onCount) onCount(msgCount);
@@ -747,7 +798,29 @@
       },
 
       addEvent(platform, text, activeFilter, meta) {
-        queue(FCM.buildEventEl(platform, text, activeFilter, meta));
+        queue(FCM.buildEventEl(platform, text, activeFilter, meta, deferImages()));
+      },
+
+      // A lookup can finish before flush, after trimming, or even after the
+      // overlay moves to a different document. Only a retained row owns a card.
+      addClip(row, clip) {
+        if (destroyed) return;
+        const attached = row.parentElement === feedEl;
+        if (!attached && !pending.includes(row)) return;
+        const card = FCM.buildClipCardEl(clip, deferImages());
+        if (!card) return;
+        row.appendChild(card);
+        if (!attached) return; // The pending row will be observed at flush.
+        const thumb = card.querySelector('img');
+        if (thumb) {
+          bindMediaDocument();
+          const entry = mediaRows.get(row);
+          // Re-observing an existing row need not deliver a new intersection.
+          // Keep its current state and touch only the newly arrived thumbnail.
+          if (!entry) watchMedia(row);
+          else if (imageEnabled(thumb, entry)) restoreImage(thumb);
+        }
+        if (following) keepSettling(SETTLE_MS);
       },
 
       // A row the caller built itself — one carrying buttons with handlers,
@@ -826,7 +899,7 @@
         following = true;
         lastTop = 0;
         lastAway = 0;
-        pointerHeld = false;
+        clearPointer();
         contentDirty = false;
         if (onCount) onCount(0);
         if (onPinChange) onPinChange(true, 0);
@@ -861,6 +934,7 @@
       // switch, which on these sites is a link click.
       destroy() {
         destroyed = true;
+        clearPointer();
         if (frameId !== null && window.cancelAnimationFrame) window.cancelAnimationFrame(frameId);
         if (timerId !== null) clearTimeout(timerId);
         frameId = null;
