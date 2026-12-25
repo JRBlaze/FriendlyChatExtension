@@ -923,6 +923,19 @@
     else if (platform === 'kick') tokens = tokenizeKick(text, opts.emotes);
     else tokens = [{ type: 'text', text }];
 
+    // Twitch includes the recipient already shown in the reply header.
+    // Resolve native offsets first and keep mention alerts for the hidden prefix.
+    let replyMentioned = false;
+    if (platform === 'twitch' && opts.reply?.name && tokens[0]?.type === 'text') {
+      const first = tokens[0];
+      const prefix = /^@(\S+)\s+/.exec(first.text);
+      if (prefix && (tokens.length > 1 || prefix[0].length < first.text.length)
+          && [opts.reply.name, opts.reply.login].some(name => name && name.toLowerCase() === prefix[1].toLowerCase())) {
+        replyMentioned = highlightMentionTokens([{ type: 'text', text: prefix[0] }]).mentioned;
+        first.text = first.text.slice(prefix[0].length);
+      }
+    }
+
     // Gigantify applies to the last native Twitch emote, including when the
     // same emote appears earlier. Do this before text expands into third-party
     // emotes, so those and ordinary messages never inherit the paid effect.
@@ -947,7 +960,7 @@
     });
 
     const result = highlightMentionTokens(expanded);
-    return { html: serializeTokens(result.tokens, deferImages), mentioned: result.mentioned };
+    return { html: serializeTokens(result.tokens, deferImages), mentioned: replyMentioned || result.mentioned };
   };
 
   // ── Badges ──────────────────────────────────────────────────────────────────

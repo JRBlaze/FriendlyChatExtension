@@ -5242,6 +5242,22 @@ suites.render = function () {
   }, new Set(['twitch']));
   contains(replyRow.innerHTML, 'fcm-replyto', 'render: a reply says what it is answering');
   contains(replyRow.innerHTML, '@Asker', 'render: and who it is answering');
+  const threaded = { platform: 'twitch', author: 'Answerer', text: '@myname Kappa',
+    reply: { name: 'MyName', login: 'myname', text: 'question' },
+    emoteMap: FCM.parseTwitchEmoteMap('25:8-12') };
+  const answer = FCM.buildMessageEl(threaded);
+  eq(answer.innerHTML.match(/@myname/gi)?.length, 1, 'render: show the Twitch recipient once');
+  contains(answer.innerHTML, 'alt="Kappa"', 'render: reply keeps native emote offsets');
+  contains(answer.className, 'fcm-mentioned', 'render: reply still highlights its recipient');
+  eq(threaded.text, '@myname Kappa', 'render: preserve original message');
+  const replyBody = (text, platform = 'twitch') => FCM.renderMessageBody(platform, text,
+    { reply: { name: 'Asker', login: 'other_login' } }).html.replace(/<[^>]*>/g, '');
+  eq(replyBody('@Other_Login hi'), 'hi', 'render: match login independently of display name');
+  eq(replyBody('@Asker hi @Asker'), 'hi @Asker', 'render: preserve later mentions');
+  for (const text of ['@Asker', '@Asker ', '@Asker2 hi', '@Else hi', '@Asker! hi', '']) {
+    eq(replyBody(text), text, 'render: keep non-prefix or mention-only reply ' + text);
+  }
+  eq(replyBody('@Asker hi', 'kick'), '@Asker hi', 'render: keep Kick mentions');
   contains(replyRow.innerHTML, 'cdn/kappa.png', 'render: the quoted original draws its emotes');
   missing(plainRow.innerHTML, 'fcm-replyto',
     'render: a message that is not a reply gets no context line');
