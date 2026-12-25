@@ -19,6 +19,11 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.17
+
+- Twitch replies no longer repeat the recipient at the start of the message when
+  the reply header already shows their name. Mention alerts and emotes still work.
+
 ## New in 1.23.16
 
 - **Floating message controls:** hover to see icon shortcuts for Copy, Reply,
@@ -495,7 +500,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.16.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.17.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -527,7 +532,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.16-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.17-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -554,7 +559,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.16-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.17-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -990,8 +995,9 @@ and shows a **Replying to** bar above the box saying who and where.
   socket with `@name` already on the front — Twitch puts it there, the same as it does for its own
   client — so the `@name` the menu typed into your box is taken off the copy Twitch is sent, and
   off nothing else. Your box keeps what you typed, and so does the text put back if the send
-  fails. Kick's chat endpoint has no reply field at all, so there the mention *is* the reply and
-  it stays.
+  fails. In the overlay, the Twitch reply header shows the recipient, so the body skips a matching
+  leading @name when more content follows. Mention alerts still work. Kick's chat endpoint
+  has no reply field at all, so there the mention *is* the reply and it stays.
 
 ### Sending to Twitch, Kick and YouTube
 
