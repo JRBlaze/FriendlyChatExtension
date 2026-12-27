@@ -456,37 +456,14 @@
     });
   };
 
-  /**
-   * The one platform a message of nothing but emotes can be read on.
-   *
-   * An emote is a name that only means anything where it is loaded. Sent to the
-   * other chat it arrives as that bare word — "PogU", alone, to people with no
-   * idea what it was meant to be — which is not the message anybody meant to
-   * send. So a message that is *only* emotes is only worth sending where they
-   * exist.
-   *
-   * Words alongside them change that completely: then the sentence is the
-   * message and the emote decorates it, and it belongs in both chats so both
-   * can read what was said. That is the whole point of a merged composer.
-   *
-   * @returns {string|null} the platform, or null when this is an ordinary
-   *   message, or when nothing about it points at one platform.
-   */
+  // Return the required destination, null for unrestricted drafts, or
+  // 'conflict' when no single destination supports all exclusive emotes.
   FCM.emoteOnlyPlatform = function (text) {
-    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return null;
     let only = null;
-    for (const word of words) {
+    for (const word of String(text || '').split(/\s+/)) {
       const on = FCM.emotePlatforms(word);
-      // A word that is an emote nowhere is a word, and this is an ordinary
-      // message however short.
-      if (!on.length) return null;
-      // Loaded on both, so it reads the same in either chat and settles nothing
-      // on its own.
-      if (on.length > 1) continue;
-      // Two emotes pulling opposite ways: neither chat can show all of it, so
-      // this is not a choice to make on the viewer's behalf.
-      if (only && only !== on[0]) return null;
+      if (on.length !== 1) continue;
+      if (only && only !== on[0]) return 'conflict';
       [only] = on;
     }
     return only;

@@ -2613,18 +2613,27 @@
       if (next) { syncPlacement(); feed.scrollToBottom(); }
     }
 
+    function emoteWarning(home, targets, cheer) {
+      if (!home) return '';
+      if (home === 'conflict') return 'These emotes require different platforms. Remove one before sending.';
+      if (cheer && home !== 'twitch') return 'Remove the Kick emote before sending a Twitch Cheer.';
+      if (!targets.includes(home)) return `This emote requires ${FCM.PLATFORM_META[home].name}. Change the destination or remove it.`;
+      return '';
+    }
+
     function refreshSendNote() {
       const active = effectiveTargets();
       const replying = replyTo.size > 0;
       const live = [...FCM.SEND_PLATFORMS, 'youtube'].filter(
         (p) => active.has(p) && ['api', 'native', 'youtube'].includes(routeFor(p))
       );
-      // An emote on its own is only going where it exists, so the row says so
-      // rather than promising both chats and then quietly sending to one.
       const emoteHome = FCM.emoteOnlyPlatform(inputEl.value);
-      const narrowedTo = emoteHome && live.length > 1 && live.includes(emoteHome)
-        ? emoteHome
-        : null;
+      const warning = emoteWarning(emoteHome, live, FCM.findCheer(inputEl.value, cheermotes));
+      if (warning) {
+        sendNoteEl.textContent = sendNoteEl.title = inputEl.placeholder = warning;
+        return;
+      }
+      const narrowedTo = emoteHome && live.length > 1 ? emoteHome : null;
       const going = narrowedTo ? [narrowedTo] : live;
       const names = going.map((p) => FCM.PLATFORM_META[p].name);
 
@@ -3002,15 +3011,15 @@
         return;
       }
       const wanted = [...FCM.SEND_PLATFORMS, 'youtube'].filter((p) => active.has(p));
-      // Nothing but emotes goes only where they exist. This only ever narrows,
-      // and never past what the viewer asked for: somebody who has picked one
-      // chat gets that chat, bare word and all, because they said so.
       const emoteHome = FCM.emoteOnlyPlatform(text);
       const cheer = FCM.findCheer(text, cheermotes);
-      // A paid Cheer and its message belong only to Twitch, even with other
-      // destinations selected. Narrow before validating or dispatching them.
+      const warning = emoteWarning(emoteHome, wanted, cheer);
+      if (warning) {
+        toast(warning);
+        return;
+      }
       const chosen = cheer && wanted.includes('twitch') ? ['twitch']
-        : emoteHome && wanted.includes(emoteHome) ? [emoteHome] : wanted;
+        : emoteHome ? [emoteHome] : wanted;
       if (chosen.includes('youtube')) {
         // Sending from an open shadow root still requires a real action.
         // Validate the whole mixed send before handing any site its copy.

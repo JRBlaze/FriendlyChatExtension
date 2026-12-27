@@ -710,7 +710,8 @@ async function run() {
     const unavailable = fixture({ browser, cheer: { total: 100 }, emoteHome: 'kick' });
     unavailable.ready(); unavailable.state({ ...READY, available: false });
     await unavailable.send('Cheer100');
-    assert.deepEqual(unavailable.nativeSends, ['Cheer100'], 'YouTube availability and emote routing cannot divert a Cheer');
+    assert.deepEqual(unavailable.nativeSends, [], 'a Kick exclusive cannot accompany a Twitch Cheer');
+    assert.equal(unavailable.input.value, 'Cheer100');
     assert.deepEqual(unavailable.youtubeSends, []);
     const wrongHost = fixture({ browser, platform: 'kick', cheer: { total: 100 } });
     wrongHost.ready(); await wrongHost.send('Cheer100');
@@ -1019,8 +1020,17 @@ async function run() {
   await only.send('do not reroute');
   assert.equal(only.commands.length, 0); assert.equal(only.input.value, 'do not reroute');
 
+  for (const [emoteHome, reason] of [['conflict', /different platforms/], ['kick', /Kick/]]) {
+    const blocked = fixture({ emoteHome }); blocked.ready();
+    await blocked.select('kick');
+    assert.match(blocked.nodes.get('.fcm-sendnote').textContent, reason);
+    await blocked.send('great KEKW');
+    assert.match(blocked.nodes.get('.fcm-toast').textContent, reason);
+    assert.equal(blocked.input.value, 'great KEKW');
+    assert.deepEqual([...blocked.commands, ...blocked.nativeSends, ...blocked.youtubeSends], []);
+  }
   const narrowed = fixture({ emoteHome: 'twitch' }); narrowed.ready();
-  await narrowed.send('Kappa');
+  await narrowed.send('nice Kappa');
   assert.equal(narrowed.youtubeSends.length, 0);
   assert.deepEqual(Array.from(narrowed.commands[0].targets), ['twitch']);
   const native = fixture(); native.ready();

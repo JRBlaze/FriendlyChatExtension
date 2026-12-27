@@ -19,6 +19,12 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.18
+
+- A Twitch-only or Kick-only emote sends the entire message only to that chat.
+  If the required chat is unavailable or unselected, or the emotes require
+  different chats, the composer explains why and keeps your draft.
+
 ## New in 1.23.17
 
 - Twitch replies no longer repeat the recipient at the start of the message when
@@ -500,7 +506,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.17.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.18.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -532,7 +538,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.17-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.18-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -559,7 +565,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.17-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.18-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -684,12 +690,12 @@ inside, because Chrome builds up to v1.20.1 take the first `.zip` on a release a
   options page turns the bar off or on. Hiding it retains your recent names.
   The names are local only and excluded from sync and settings backups; the
   visibility preference syncs and is included in backups like other settings.
-- **An emote on its own goes where that emote is.** Sent to the other chat it would arrive as a
-  bare word — `PogU`, alone, to people with no idea what it was meant to be — so a message that
-  is nothing but emotes is only sent where they exist, and the row above the box says so as you
-  type. Put words beside it and it goes to both, because then the sentence is the message and
-  both chats can read it. An emote both chats have loaded goes to both either way, and picking a
-  single chat yourself is still the last word.
+- **Platform-specific emotes restrict the whole message.** If a name is loaded as an
+  emote only on Twitch or only on Kick, the composer sends the entire message
+  only there, even with surrounding words. Shared emotes and ordinary words
+  leave your destinations unchanged. If the required chat is unavailable or
+  unselected, or exclusive emotes require different chats, the composer explains
+  why and keeps your draft. Remove Kick-only emotes before sending a Twitch Cheer.
 - **A quieter feed:** routine chat connection/reconnection, emote loading/cache,
   history counts and startup diagnostics stay out of chat. Personal subscription
   notices, streak/Share reminders, drops and platform events remain, along with
