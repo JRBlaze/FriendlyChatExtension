@@ -15087,13 +15087,7 @@ suites.fallbacks = function () {
   })();
 };
 
-// Where a message goes when the message is nothing but an emote.
-//
-// An emote is a name that only means anything where it is loaded. Sent to the
-// other chat it arrives as that bare word — "PogU", on its own, to people with
-// no idea what it was meant to be. So a message that is only emotes goes only
-// where they exist; a message with words in it goes to both, because then the
-// sentence is the message and both chats can read it.
+// Exclusive emotes restrict the entire draft.
 suites.emoterouting = function () {
   const sandbox = makeSandbox({
     chrome: { storage: { sync: { get: async () => ({}) } } },
@@ -15133,9 +15127,8 @@ suites.emoterouting = function () {
   eq(FCM.emoteOnlyPlatform('catJAM'), null,
     'routing: an emote both chats have goes to both');
 
-  // ── Words alongside it send it everywhere ──
-  eq(FCM.emoteOnlyPlatform('PogU nice'), null,
-    'routing: an emote with something said next to it goes to both');
+  eq(FCM.emoteOnlyPlatform('PogU nice'), 'twitch', 'routing: text after a Twitch emote');
+  eq(FCM.emoteOnlyPlatform('nice KEKW wow'), 'kick', 'routing: text around a Kick emote');
   eq(FCM.emoteOnlyPlatform('that was great catJAM'), null,
     'routing: and so does a sentence ending in one');
   eq(FCM.emoteOnlyPlatform('hello everyone'), null,
@@ -15147,8 +15140,7 @@ suites.emoterouting = function () {
     'routing: several of one platform\u2019s emotes still go only there');
   eq(FCM.emoteOnlyPlatform('PogU catJAM'), 'twitch',
     'routing: one exclusive emote decides it, even beside a shared one');
-  eq(FCM.emoteOnlyPlatform('PogU KEKW'), null,
-    'routing: two emotes pulling opposite ways go to both, since neither chat has all of it');
+  eq(FCM.emoteOnlyPlatform('PogU and KEKW'), 'conflict', 'routing: incompatible emotes block sending');
 
   // ── A name that is an emote on neither ──
   eq(FCM.emoteOnlyPlatform('Kappa'), null,
