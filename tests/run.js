@@ -9968,15 +9968,15 @@ suites.resilience = function () {
     missing(body.html, '<iframe', 'resilience: iframes in a body are inert');
   });
 
-  // The same content in a display name, which lands inside an attribute.
+  // Only the fixed logo from a clean row may contain SVG. Keep the strict
+  // tag list for everything that could contain a hostile display name.
+  const cleanRow = FCM.buildMessageEl({ platform: 'twitch', author: 'Viewer', text: 'hi' });
+  const logo = cleanRow.innerHTML.match(/^<svg class="fcm-platform-logo"[^>]*>.*?<\/svg>/)?.[0] || '';
   attacks.forEach((attack) => {
     const el = FCM.buildMessageEl({
       platform: 'twitch', author: attack, text: 'hi', badgesRaw: '', messageId: attack,
     }, new Set(['twitch']));
-    // The strongest statement available without a parser: every tag in the
-    // output is one the renderer itself emits. An injected element of any kind
-    // would show up here.
-    ok(onlyExpectedTags(el.innerHTML),
+    ok(el.innerHTML.startsWith(logo) && onlyExpectedTags(el.innerHTML.slice(logo.length)),
       `resilience: a hostile username produces no unexpected element (${attack})`);
     missing(el.innerHTML, '" onerror=', 'resilience: a username cannot open a new attribute');
   });

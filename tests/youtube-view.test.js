@@ -49,7 +49,27 @@ function fixture() {
   return { FCM, context, timers };
 }
 
+function testPlatformLogos() {
+  const { FCM } = fixture();
+  FCM.setViewSettings({ ...FCM.DEFAULT_SETTINGS, timestamps: false, showBadges: false });
+  const shapes = new Set();
+  for (const [platform, name] of [['twitch', 'Twitch'], ['kick', 'Kick'], ['youtube', 'YouTube']]) {
+    const message = { platform, author: 'Active', text: 'hello' };
+    const html = FCM.buildMessageEl(message, null, true).innerHTML;
+    const logos = html.match(/<svg class="fcm-platform-logo"[^>]*>.*?<\/svg>/g) || [];
+    assert.equal(logos.length, 1, name + ' has one platform logo');
+    assert.ok(html.startsWith(logos[0] + '<span class="fcm-time">'), 'logo precedes the timestamp and author');
+    assert.ok(logos[0].includes('role="img" aria-label="' + name + '"'), 'logo identifies the source to screen readers');
+    assert.doesNotMatch(html, /fcm-dot|<img|href=|data-fcm-src/, 'no dot or network image');
+    shapes.add(logos[0].match(/<path [^>]*d="([^"]+)"/)[1]);
+  }
+  assert.equal(shapes.size, 3, 'platforms have distinct silhouettes');
+  assert.doesNotMatch(FCM.buildMessageEl({ platform: 'unknown', author: 'Viewer', text: 'hi' }).innerHTML,
+    /fcm-platform-logo|fcm-dot|undefined/, 'an unknown platform gets no misleading marker');
+}
+
 async function run() {
+  testPlatformLogos();
   const { FCM, timers, context: fixtureContext } = fixture();
   FCM.setEmotes('twitch', 'thirdparty', { Kappa: { url: 'https://example.test/emote.png', source: '7TV' } });
   const text = 'Kappa 😀 <img src=x onerror=alert(1)> @Viewer https://giphy.com/gifs/test';
@@ -110,6 +130,8 @@ async function run() {
   assert.match(FCM.renderBadges('youtube', [{ type: 'owner', label: 'Owner <script>', url }, { type: 'member', label: 'Member (6 months)', url }]), /Owner &lt;script&gt;/);
   const eventRow = FCM.buildMessageEl({ platform: 'youtube', author: 'Supporter', text: 'Hi', youtubeBadges: [{ type: 'verified', label: 'Verified', url }],
     youtubeEvent: { kind: 'superchat', amount: '$5 <script>', header: 'Thank you <img>' } });
+  assert.doesNotMatch(eventRow.innerHTML, /fcm-dot/);
+  assert.match(eventRow.innerHTML, /fcm-platform-logo[^>]*aria-label="YouTube"/, 'paid chat retains its source');
   assert.match(eventRow.innerHTML, /Super Chat/); assert.match(eventRow.innerHTML, /\$5 &lt;script&gt;/);
   assert.match(eventRow.innerHTML, /Thank you &lt;img&gt;/); assert.match(eventRow.innerHTML, /class="fcm-badge-img youtube-badge"/);
   assert.match(eventRow.innerHTML, /alt=""[^>]*referrerpolicy="no-referrer"/);
@@ -143,7 +165,7 @@ async function run() {
   assert.equal(row.dataset.msgId, 'youtube:AbCdEfGhIJK:one');
   assert.match(row.innerHTML, /click to reply on YouTube/);
   assert.doesNotMatch(row.innerHTML, /fcm-chip-youtube|>YT<\/span>/, 'YouTube authors have no extra platform badge');
-  assert.match(row.innerHTML, /fcm-dot-youtube/, 'the platform dot still identifies YouTube messages');
+  assert.match(row.innerHTML, /fcm-platform-logo[^>]*aria-label="YouTube"/, 'read-only messages keep their source logo');
   assert.equal(FCM.renderBadges('youtube', [{ type: 'moderator' }]), '', 'unlabelled role metadata is ignored');
   assert.match(row.innerHTML, /Viewer &lt;script&gt;/);
   assert.doesNotMatch(row.innerHTML, /replies and moderation unavailable/);
@@ -388,6 +410,7 @@ async function run() {
     copier.closeAll();
   }
   const css = fs.readFileSync(path.join(ROOT, 'src/content/overlay.css'), 'utf8');
+  assert.match(css, /\.fcm-platform-logo\s*\{[^}]*width:\s*clamp\([^)]*1em/, 'logos scale with chat text within limits');
   assert.match(css, /\.fcm-youtube-event-label[^}]*font-weight:\s*700/);
   assert.match(css, /\.fcm-mention-youtube[^}]*var\(--youtube-text\)/);
   console.log('YouTube mention replies and moderation boundaries passed.');

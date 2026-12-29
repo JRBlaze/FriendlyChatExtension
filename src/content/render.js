@@ -1197,6 +1197,24 @@
     return el;
   };
 
+  // Build these once from fixed paths. Source logos stay visible even when
+  // author badges are hidden or the feed is deferring image downloads.
+  function platformLogo(name, size, paths) {
+    return `<svg class="fcm-platform-logo" viewBox="0 0 ${size} ${size}" role="img" aria-label="${name}">`
+      + `<title>${name}</title>${paths}</svg>`;
+  }
+
+  const PLATFORM_LOGOS = new Map([
+    ['twitch', platformLogo('Twitch', 24,
+      '<path d="M6 0H23V12L15 20H11L7 24V20H1V5Z"/>'
+      + '<path fill="#fff" fill-rule="evenodd" d="M6 2H21V11L17 15H13L9 19V15H6ZM11 5V11H13V5ZM16 5V11H18V5Z"/>')],
+    ['kick', platformLogo('Kick', 20,
+      '<path d="M2 1H8V5H10V3H12V1H18V7H16V9H14V11H16V13H18V19H12V17H10V15H8V19H2Z"/>')],
+    ['youtube', platformLogo('YouTube', 24,
+      '<path d="M12 3.5C9 3.5 5 3.6 3 4Q.9 4.4 .5 6.5C0 9 0 15 .5 17.5Q.9 19.6 3 20C7 20.7 17 20.7 21 20Q23.1 19.6 23.5 17.5C24 15 24 9 23.5 6.5Q23.1 4.4 21 4C19 3.6 15 3.5 12 3.5Z"/>'
+      + '<path fill="#fff" d="M9.6 8.4V15.6L16 12Z"/>')],
+  ]);
+
   FCM.buildMessageEl = function (msg, activeFilter, deferImages = false) {
     const platform = msg.platform;
     const el = document.createElement('div');
@@ -1271,7 +1289,7 @@
 
     const highlightTag = highlighted ? '<span class="fcm-highlight-tag">HIGHLIGHTED</span>' : '';
     el.innerHTML = highlightTag + replyContextHtml(platform, msg.reply, deferImages)
-      + `<span class="fcm-dot fcm-dot-${platform}"></span>`
+      + (PLATFORM_LOGOS.get(platform) || '')
       + time
       + firstTag
       + `<span class="fcm-author fcm-author-${platform}"${colorAttr}`
