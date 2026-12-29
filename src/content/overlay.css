@@ -676,6 +676,16 @@
   letter-spacing: .04em;
 }
 
+.fcm-platform-logo {
+  width: clamp(12px, 1em + 2px, 20px);
+  height: auto;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.fcm-msg[data-platform="twitch"] > .fcm-platform-logo { fill: var(--twitch); }
+.fcm-msg[data-platform="kick"] > .fcm-platform-logo { fill: var(--kick); }
+.fcm-msg[data-platform="youtube"] > .fcm-platform-logo { fill: #ff0033; }
+
 .fcm-dot {
   display: inline-block;
   width: 4px; height: 4px; border-radius: 50%;

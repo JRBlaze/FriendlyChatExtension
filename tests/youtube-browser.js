@@ -425,6 +425,19 @@ async function run() {
         assert.equal(await rows.count(), 2, 'normal feed deduplicates the repeated YouTube message ID');
         assert.equal(await page.locator('.fcm-feed .fcm-msg[data-platform="twitch"]').count(), 1);
         assert.equal(await page.locator('.fcm-feed .fcm-msg[data-platform="kick"]').count(), 1);
+        assert.equal(await page.locator('.fcm-msg .fcm-dot').count(), 0, 'logos replace the old dots');
+        for (const name of ['Twitch', 'Kick', 'YouTube']) {
+          const source = page.locator(`.fcm-msg[data-platform="${name.toLowerCase()}"]`).first();
+          const logo = source.getByRole('img', { name, exact: true });
+          assert.equal(await logo.isVisible(), true, name + ' logo is visible and labelled');
+          const size = await logo.boundingBox();
+          assert.ok(size.width >= 12 && size.width <= 20 && size.height === size.width);
+          const fill = await logo.locator('path').first().evaluate(path => getComputedStyle(path).fill);
+          const [r, g, b] = fill.match(/\d+/g).map(Number);
+          if (name === 'Twitch') assert.ok(b > r && r > g, 'purple Twitch logo');
+          if (name === 'Kick') assert.ok(g > r && g > b, 'green Kick logo');
+          if (name === 'YouTube') assert.ok(r > g && r > b, 'red YouTube logo');
+        }
         assert.equal(await rows.locator('.fcm-chip-youtube').count(), 0, 'YouTube authors have no extra platform badge');
         assert.equal(await rows.first().locator('.fcm-author').getAttribute('data-name'), 'YouTubeViewer <script>');
         assert.equal(await rows.first().locator('.fcm-body').innerText(), 'Hello from YouTube <img src=x onerror=alert(1)> & 😀');
@@ -444,14 +457,11 @@ async function run() {
         const styles = await rows.first().evaluate(row => {
           const author = getComputedStyle(row.querySelector('.fcm-author'));
           return { cursor: author.cursor, decoration: author.textDecorationLine,
-            author: author.color,
-            dot: getComputedStyle(row.querySelector('.fcm-dot-youtube')).backgroundColor };
+            author: author.color };
         });
         assert.equal(styles.cursor, 'pointer'); assert.equal(styles.decoration, 'underline');
-        for (const color of [styles.author, styles.dot]) {
-          const [red, green, blue] = color.match(/\d+/g).map(Number);
-          assert.ok(red > green && red > blue, 'YouTube author and dot retain their red platform color');
-        }
+        const [red, green, blue] = styles.author.match(/\d+/g).map(Number);
+        assert.ok(red > green && red > blue, 'YouTube author retains the red platform color');
         await page.locator('.fcm-input').fill('');
         await page.evaluate(() => {
           FCM.setEmotes('twitch', 'native', { Kappa: { url: 'https://wrong.test/twitch.png', source: 'Twitch' } });
@@ -542,7 +552,9 @@ async function run() {
           [page.locator('.fcm-msg[data-platform="twitch"]'), 'Hello from Twitch'],
           [page.locator('.fcm-msg[data-platform="kick"]'), 'Hello from Kick'],
         ]) {
-          await row.locator('.fcm-body').click({ button: 'right' });
+          // Moderator buttons can cover the middle of a short message on hover.
+          // Open the same row menu from its logo and verify only the body is copied.
+          await row.locator('.fcm-platform-logo').click({ button: 'right' });
           await page.locator('.fcm-um').getByRole('button', { name: 'Copy message', exact: true }).click();
           assert.equal(await page.evaluate(() => parityCopied), expected, 'clipboard has the body only, with emote names');
           assert.equal(await page.locator('.fcm-input').innerText(), 'Keep my raid draft');
@@ -562,6 +574,7 @@ async function run() {
         assert.equal(await nativeChat.getAttribute('href'), 'https://www.youtube.com/live_chat?v=AbCdEfGhI_1&is_popout=1');
         await page.evaluate(() => overlay.applyStoredSettings({ ...FCM.view.settings, showBadges: false, showEvents: false }));
         assert.equal(await paid.locator('.fcm-badges').isVisible(), false);
+        assert.equal(await paid.locator('.fcm-platform-logo').isVisible(), true, 'source remains visible with badges off');
         await page.evaluate(() => youtubeFixture.emit([{ id: 'muted-event', tag: 'yt-live-chat-membership-item-renderer', author: 'MutedEvent', text: '', header: 'Welcome' }]));
         assert.equal(await page.locator('.fcm-msg[data-user="mutedevent"]').count(), 0);
         await page.evaluate(() => overlay.applyStoredSettings({ ...FCM.view.settings, showBadges: true, showEvents: true }));
