@@ -19,6 +19,16 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.20
+
+- **Twitch chat controls.** Open Chat Identity, Cheer and the emote and GIF picker from the message box. Bits, Power-ups & Rewards, available Drops, Chat Settings and Chat are below it.
+- **Kick chat controls.** Use the identity shield and smiley in the message box. Channel Points, KICKs and Chat Settings are below it. The KICKs balance stays visible at zero and opens Send KICKs when Kick offers it.
+- **Browse without searching.** Favourites and the current channel come first. Kick then shows collectibles, globals and other channels alphabetically. Twitch lists other channels alphabetically, then unlocked and global emotes. Use Jump to channel or category to move between groups.
+- **Third-party emotes.** 7TV, BetterTTV and FrankerFaceZ have their own sections on both sites when enabled. Both sites load global sets and 7TV channel sets. Twitch also loads BetterTTV and FrankerFaceZ channel sets.
+- **More reliable account lists.** Twitch follows all pages of account emotes. Kick checks a second catalog when other channels are missing and checks enabled entries in its native picker. Channel restrictions still apply.
+- **Stable browsing.** Incoming messages leave the picker, search and scroll position in place. Clearing search or reopening restores the full list. The recent emotes bar stays in place.
+- **Matching names in linked chats.** The current site’s usable emote takes priority in the picker and draft. Locked or expired entries and images seen only in chat no longer override usable codes or redirect messages.
+
 ## New in 1.23.19
 
 - Chat messages now show the Twitch logo, Kick's green K or the YouTube play button
@@ -458,7 +468,7 @@ Your explicit off/on choice is remembered on this device for the current
 Twitch/Kick host channel, including after reloads, reconnects and YouTube source
 or account changes. Other host channels keep their own choices. With no saved
 choice, the automatic default applies. Adding chat, allowing access or saving a link alone cannot send a
-message: the native composer must be ready, and you must press Send or Enter.
+message. The native composer must be ready, and you must press Enter, Chat or Send.
 
 YouTube accepts plain text up to **200 characters** here; longer messages and control
 characters are refused, never shortened. Normal YouTube rules still apply, including
@@ -511,7 +521,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.19.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.20.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -543,7 +553,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.19-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.20-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -570,7 +580,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.19-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.20-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -589,25 +599,24 @@ inside, because Chrome builds up to v1.20.1 take the first `.zip` on a release a
   the real card stays visible and stays clickable. Nothing about it is redrawn or reimplemented.
   Kick has two of these slots and gets both: the gifter leaderboard, which pushes the chat down,
   and the pinned message, which floats over the top of it.
-- **Your bits, Kicks and channel points**, read off the page and shown above the composer.
-  Clicking a balance opens the site's own rewards or cheer menu, and the panel steps out of the
-  way for as long as it is open.
+- **Balances below the message box.** On Twitch, both Bits and Channel Points open
+  **Power-ups & Rewards**. On Kick, the points balance opens **Channel Points** and
+  the Kicks balance opens **Send KICKs** even at zero. The overlay steps aside while a menu is open.
 - **Settings can be backed up to a file, and put back.** Your portable preferences —
   settings, favourite emotes, channel links, where each channel's messages go, where you dragged
   the panel — export to one file from the options page. Chrome deletes an extension's storage
   when the extension is removed, which is one ordinary way to update one loaded unpacked, and
   nothing an extension does can prevent that. Account tokens are deliberately not in the file. See
   [Backing your settings up](#backing-your-settings-up).
-- **Your chat identity, on the same row.** The colour your name is drawn in and which of your
-  badges show belong to the platform, and the overlay only draws them — so *Chat identity* opens
-  the platform's own control for it, on Twitch and on Kick alike, and steps aside while it is
-  open. It appears only when the site is actually showing that button, rather than guessing at
-  one and sending a click somewhere unintended.
+- **Chat Identity and Chat Settings.** Click your badge on Twitch or the shield on
+  Kick at the left of the message box to change your name colour or badges. The
+  gear below the box opens the site's chat settings. The gear in the header still
+  opens Friendly Chat settings.
 - **Channel point bonuses are claimed for you.** The bonus chest is on screen for a couple of
   minutes and is the one part of channel points that is lost purely by not being at the keyboard.
   The overlay presses the site's own claim button the moment it appears — while the panel is
   collapsed, hidden or popped out, because the bonus is on the page either way. Turn it off and
-  the *Claim bonus* button is still there to press yourself. See
+  the *Claim bonus* gift icon lets you claim it yourself. See
   [Claiming the bonus](#claiming-the-bonus).
 - **Drag and resize it, and put it back.** Move or resize the panel and it stays where you put
   it, on that platform, across reloads. A reset button appears in the title bar the moment you
@@ -635,9 +644,8 @@ inside, because Chrome builds up to v1.20.1 take the first `.zip` on a release a
 - **Every emote you can actually use.** Twitch global, channel, subscriber, follower, bits-tier,
   hype-train, rewards and Prime emotes; Kick's channel, global and emoji sets, the emotes your
   Kick account has collected, and the sets of the other Kick channels you subscribe to; and 7TV,
-  BetterTTV and FrankerFaceZ on both platforms. They are grouped by where they came from in the
-  picker — collectibles get a heading of their own, above the channel you are watching, the way
-  Kick's own picker lists them — and the Twitch list is the one Twitch itself says your account
+  BetterTTV and FrankerFaceZ on both platforms. The picker starts with your favourites
+  and the channel you are watching. Twitch determines which native emotes your account
   may send. Badges render inline on both platforms: Twitch's from its badge images, Kick's from
   the channel's own subscriber badges, the pictures Kick sends (the level badge), and drawn icons
   for the roles Kick sends only as a word — moderator, VIP, OG, founder, verified, gifter and the
@@ -727,13 +735,9 @@ inside, because Chrome builds up to v1.20.1 take the first `.zip` on a release a
   something you can still read. And on the message itself: point at a row in a chat you moderate
   and a strip of delete, a ten-minute timeout and ban appears on it, so the ordinary actions are
   one click rather than three. Ban takes two presses on purpose. See [Moderating](#moderating).
-- **GIFs in Twitch chat, from either page.** A Tier 2 or Tier 3 subscriber's GIF is drawn as the
-  picture it is, from the tag Twitch attaches to the message, and a **GIF** button beside the
-  emote button opens Twitch's own GIF keyboard — the one place a GIF can be sent from, and the
-  place Twitch applies its own rules about who may. Watching on Kick, the button is still there:
-  it opens that keyboard in a small Twitch window beside the stream, the GIF posts to Twitch, and
-  it lands back in the merged feed you were already reading. The overlay knows your tier and says
-  so. See [GIFs in chat](#gifs-in-chat).
+- **GIFs in Twitch chat, from either page.** Click the smiley, then **GIF** to open
+  Twitch's keyboard. On Kick, this opens a separate window for the linked Twitch
+  chat. Twitch applies its subscription and channel rules. See [GIFs in chat](#gifs-in-chat).
 - **Clip previews.** When somebody links a Twitch or Kick clip, the clip's thumbnail, title,
   channel and length appear as a card under the message, the whole card a link to the clip. A
   slug is four random words and a Kick id is a string of letters, so the address alone says
@@ -953,13 +957,36 @@ the panel is hidden, turn the setting off temporarily from the toolbar popup's
 
 ## The composer
 
-Everything below is in the overlay's own message box, so it works the same whichever site you
-are on.
+The message box follows the site you are watching. The recent emotes bar stays
+above it. Use **Send to** to choose destinations and check the status below the box.
 
-- **Emote picker** — the smiley button opens every emote currently loaded, under the heading it
-  came from: ★ Favourites, then Kick Collectibles, then the channel you are watching, then the
-  other channels you subscribe to by name, then Twitch, Kick Global, Kick Emoji, 7TV, BTTV and
-  FFZ. There is a search box, and clicking one inserts it at the cursor.
+- **Twitch** puts Chat Identity on the left and the Cheer and emote buttons on
+  the right. The confetti icon opens Cheer. To send your draft to the selected
+  destinations, press Enter or click **Chat** beside the lower gear.
+- **Kick** puts the identity shield on the left and the emote button on the right.
+  Press Enter to send, or click the green **Send** button that appears with a draft.
+- **Emote picker** — click the smiley to browse all available emotes without typing.
+  Use **Jump to channel or category** to scroll straight to a section. The rest of
+  the list remains available above and below it. Clearing search or reopening the
+  menu restores the full list. ★ Favourites appear first in the order you starred
+  them, followed by the channel you are watching. Each usable code appears once.
+  When linked chats share a code, the current site's usable image and channel
+  take priority. Empty sections are skipped.
+  - On **Twitch**, other channels appear alphabetically, followed by **Unlocked Emotes**
+    and **Global Emotes**. Unlocks include personal rewards, Bits, Hype Train, Prime
+    and any linked Kick collectibles.
+  - On **Kick**, **Collectible Emotes** come next, followed by **Global Emotes**
+    and other channels in alphabetical order. Other linked sources without channel
+    names stay available at the end.
+  - With third-party emotes enabled, **7TV**, **BetterTTV** and **FrankerFaceZ**
+    each get a section after the native sets. Both hosts load all three global sets.
+    Channel sets come from 7TV on both sites and from BetterTTV and FrankerFaceZ
+    for Twitch channels.
+  - Account-wide unlocks appear wherever the platform offers them. A channel-only
+    emote stays in its own chat. Following a channel alone may leave subscriber
+    emotes locked. Friendly Chat does not need to download your follow list.
+  - Click an emote to insert it at the cursor. **GIF** appears beside the search
+    box when a Twitch keyboard is available.
 - **`:emote` autocomplete** — type a colon and at least two characters. Exact prefix matches sort
   first. **Tab** completes the highlighted row, arrows move, Escape closes.
 - **`@name` autocomplete** — type an at-sign and a letter to complete the current page's
@@ -981,10 +1008,6 @@ are on.
   are never restored. Failed-only sends, uncertain YouTube submissions and Cheers
   are excluded. History stays in this tab's memory and clears on reload or leaving
   the channel. It is never saved, synced or included in backups.
-- **Send wears the site's colour** — Twitch purple on Twitch, Kick green on Kick — so the box
-  reads as part of the chat you are in. Kick's green is bright enough that the label goes dark on
-  it, and on a light page the green is darkened so white stays readable; every combination clears
-  the WCAG AA contrast ratio. The rest of the overlay keeps its own accent.
 
 ### Replies go to the chat the person is actually in
 
@@ -1063,18 +1086,23 @@ and pushes them down, the same shape as Twitch's stack. Its pinned message does 
 as a banner *over* the top of the message list. Both end up revealed, but only the second needed
 new work — see *Finding the cards above chat* below.
 
-**The balances are lifted into the overlay.** A row above the composer shows what the site is
-showing: channel points, bits or Kicks, and a *Claim bonus* button while there is a bonus
-waiting. These are read straight off the page, so they are the balances of whichever account is
-signed in there, and reading them needs no token, no scope and no API call.
+**Balances come from the page.** The icons below the message box show the amounts
+visible to the account signed in on the site, including a balance of zero. Reading
+them requires no extra account, permissions or API calls. When Twitch supplies a
+badge or channel points image, the overlay can display it in place of its standard icon.
 
-Twitch labels its balances with test selectors that have outlived several redesigns. Kick labels
-nothing in its chat footer — no test selectors, no `aria-label`, no `title`, and generated class
-names — so its controls are found by what they are rather than by a name they do not carry: the
-icon Kick tags itself with `data-ds-icon`, and failing that a footer button whose entire visible
-text is a number, which in a chat footer is a balance and nothing else. The send button is
-identified first and excluded from both searches, so the worst case is finding nothing rather
-than clicking the wrong control.
+On Kick the Kicks icon and count stay next to channel points. Click the icon
+or focus it and press Enter to open **Send KICKs**, even with a zero balance.
+The shortcut stays enabled and checks for the menu on every click. Kick can
+display the amount separately from the menu button. If the amount is missing,
+the icon shows a placeholder zero with a label explaining that the balance is
+unavailable. If Kick has no active menu button, a notice explains why the menu
+couldn't open. You can click again as soon as Kick makes it available.
+
+The extension checks the site's chat controls before displaying shortcuts and again
+when you click. A missing or disabled control can make a shortcut unavailable. Turning
+off the balance row also hides Drops and the manual bonus icon. Identity, Cheer, chat
+settings and the emote picker remain available independently.
 
 **Redeeming opens the site's own menu.** Clicking a balance hands the click to Twitch's or
 Kick's own button. The site's real rewards panel opens, over the site's own chat, with the
@@ -1086,23 +1114,12 @@ rules are duplicated: the platform owns them.
 Claiming a bonus is the one exception, because it is a single click with no menu behind it, so
 the overlay just clicks it and tells you it did.
 
-**Twitch drops get a chip on the same row.** When a channel is running a drop campaign you are
-earning in, Twitch draws a crate at the foot of its own chat — which the overlay covers. So the
-crate is carried across as a *Drops* chip, and clicking it opens Twitch’s own *Drops & More*
-panel over its own chat, with the reward, the progress bar, the minutes still to watch and
-anything waiting to be claimed. The overlay steps aside while that panel is up, the same way it
-does for the rewards menu.
+**Twitch Drops.** The purple chest appears only while Twitch shows its Drops
+control for this channel. Click it to open **Drops & More** for progress, time
+remaining and rewards. Twitch keeps these details inside its own panel.
 
-The chip carries no number, and that is deliberate rather than an omission. Every other figure
-on this row is read straight off the page; drops progress is not on the page — Twitch keeps it
-inside a panel it does not draw until the crate is pressed. A number remembered from the last
-time that panel was open would stop being true the moment it was written down, so the chip says
-the one thing that is true whenever the crate is there — drops are running here — and the
-figures stay Twitch’s to draw and Twitch’s to keep current.
-
-The chip appears and disappears with the crate, so it is also how you find out a campaign has
-started on a channel you are already watching. Kick's emote-drop notices and Twitch's
-followed-channel live notifications use their original page controls. The panel reserves
+Kick's emote-drop notices and Twitch's followed-channel live notifications use
+their original page controls. The panel reserves
 space for short notices overlapping the top half of chat, including notifications drawn
 outside the chat column, even when *Leave room for the site's cards* is off. Stacked notices
 remain clickable, and a manually moved panel also makes room when it overlaps them.
@@ -1113,11 +1130,6 @@ Twitch's dedicated live-notification toast manager is recognized even when its
 outer animation wrappers measure zero size. The full visible popup, including
 stacked notices and their action buttons, receives clearance; its height is not
 limited to half the message list like generic alert/status surfaces.
-
-This control takes named matches only — `data-a-target="drops-button"`, then the accessible name
-“Drops” — with none of the “whichever button is spare” fallback the points summary gets. Cheer,
-the emote picker, the settings gear and Send all sit in that same container, and a drops chip
-that pressed one of those would be worse than no chip at all.
 
 ## Readability
 
@@ -1259,8 +1271,14 @@ platform responses establish access. Cached pictures and emotes posted by other
 viewers remain available for reading chat, but do not unlock them for sending.
 Fresh native lists hide emotes whose access has expired, including when the list
 shrinks; your saved favorite and recent names stay intact and return if access
-is restored. An open picker updates when a fresh list arrives.
+is restored. An open picker updates when emote availability or grouping changes.
+Incoming chat messages leave the images, search text and scroll position in place,
+even when another viewer posts an emote for the first time.
 
+Friendly Chat uses [Twitch's Get User Emotes endpoint](https://dev.twitch.tv/docs/api/reference/chat/#get-user-emotes)
+for the account-wide list and supplies the current broadcaster ID for eligible
+follower emotes. It follows pagination cursors through sparse pages, stops if a
+cursor repeats or the chat changes, and combines redundant queued requests.
 Twitch's complete user-emote response takes precedence over channel catalogs and
 older IRC emote sets. If that endpoint is unavailable, current IRC sets remain a
 fallback. On Kick, subscriber-only emotes from the watched channel require a
@@ -1311,29 +1329,30 @@ more than once. The view retains pictures for reading earlier messages, but each
 fresh native list replaces send availability. A smaller list can revoke expired
 access; the cache no longer treats the largest list as the best answer.
 
-Kick answers `/emotes/<channel>` with the channel's set, the global set and the emoji set — to a
-stranger. Signed in it answers with two more: **Collectibles**, the emotes this account has gone
-and collected, and a set for every other channel this viewer subscribes to. The only difference
-between the two requests is whether the session goes with it, as the `session_token` cookie read
-back as an `Authorization: Bearer` header — which is what Kick's own site does, and the same
-header the moderator check already sends. A session Kick no longer accepts is answered 401 where a
-stranger is answered with a list, so a stale one is asked again as a stranger rather than leaving
-the picker emptier than it was before anyone signed in.
+Kick's website returns a catalog for the active chat. Its signed-in response can
+also include account collectibles and emotes from other channels. Friendly Chat
+uses that response to populate the picker. On a Kick page, if the signed
+`/emotes/<channel>` response is missing, empty or has no other channel sets, it
+also checks `/api/v2/channels/<channel>/emotes`. A successful second response can
+supply missing personal emotes while preserving the first list and its locks.
+These are website routes. The [public Kick API](https://docs.kick.com/apis/chat)
+does not document a separate account-wide emote catalog.
 
-**Who signs it is the whole question.** On a Kick page the page itself does, because it reads the
-cookie of the tab it is in — and in a Firefox container tab or a private window that is a
-different account from the one the background worker's cookie jar would hand over. Signing with
-the wrong account's cookie is worse than not signing at all: the answer looks right, offers emotes
-this viewer does not have and cannot send. So on Kick the worker asks as a stranger and leaves the personal half to the
-page, which is asked every time and says nothing unless it found more. Only where there is no Kick
-page to ask — Kick merged into a Twitch tab — does the worker sign the request itself, from the
-browser's default cookie store.
+The picker also checks Kick's own enabled buttons for additional collectibles
+and other channel groups when the signed list arrives and when you open the
+picker. You can leave Kick's menu closed. This check needs a native panel
+that clearly belongs to the current channel. It ignores chat messages, recent
+items, favourites and disabled controls. [Kick's chat guide](https://help.kick.com/en/articles/14994494-how-to-use-kick-chat-as-a-viewer)
+explains which emotes travel across channels.
 
-Collectibles belong to the viewer rather than to anywhere they are used, so they carry no channel
-and get a section of their own at the top of the picker, above the channel being watched — which
-is where Kick's own picker puts them. The other channels' sets are grouped under their own names,
-because filing another streamer's subscriber emotes under the streamer on screen would claim the
-room can see you use emotes it cannot. A collectible that turns up in a message before the list
+On Kick the page uses its own website session. Changing the channel, connection
+or session during a request discards the result. This keeps containers and
+private windows separate. For a Kick chat linked on Twitch, the background uses
+the default browser session. Personal Kick sets stay out of the shared cache.
+
+Kick collectibles belong to the viewer. On Kick they appear between the current
+channel and Global Emotes. On Twitch they appear with personal unlocks. Emotes
+from other channels are grouped by channel name. A collectible that turns up in a message before the list
 has loaded is labelled by guesswork — a message carries an emote's id and its name and says
 nothing about which set it came from — and the list corrects it when it lands, picture included.
 That last part matters: a message names its own emote id, so anybody in the room can bind any
@@ -1448,12 +1467,10 @@ is a link to the full-size original. *GIFs in chat* in the settings turns the pi
 leaves a small **GIF** link in their place, on the rows already on screen as well as the next
 ones. Rows carrying a GIF are marked `fcm-has-gif`, for a moderator looking for exactly those.
 
-**Sending one.** There is no endpoint for it: the Helix chat endpoint takes text, and a GIF sent
-through it would arrive as a bare address. Twitch's keyboard is also where Twitch decides who may
-send one at all. So the **GIF** button beside the emote button does what the Cheer route does —
-it opens Twitch's own emote picker on its GIFs tab, over Twitch's own chat, and the panel steps
-aside for as long as the picker is open. The button appears wherever Twitch is showing its
-picker; if the channel has turned GIFs off there is no tab to land on, and the button says so.
+**Sending one.** Open the emote picker and click **GIF**. Friendly Chat steps
+aside and opens the GIFs tab in Twitch's own keyboard. Twitch decides who can
+send GIFs. If the channel has disabled GIFs, the panel explains why you see only
+the emote picker.
 
 **Sending one from Kick.** The merged panel already posts to Twitch from a kick.com page, but only
 text, and a GIF is not text. The keyboard is the only thing that sends one and it only exists
@@ -1891,14 +1908,9 @@ whole action is a press on the site's own claim control, the same one a person w
 
 Two things matter when something presses a control on somebody's behalf.
 
-**The right control.** Twitch's adapter resolves the chest by accessible name first, and then, if
-Twitch has renamed it again, as *whichever other button the points summary has grown*. That
-fallback is a reasonable thing to offer a person — they can see what they are clicking — and not a
-reasonable thing to press unattended, so it is not. Only a control the site actually named is ever
-pressed automatically; a guessed one still gets a *Claim bonus* button and waits to be pressed.
-Kick has no such fallback at all: its footer holds the emote picker and Send, and a wrong guess
-there would press one of those, so a claim control on Kick either says what it is or is not
-offered.
+**The right control.** The extension automatically presses only a named claim
+control. On Twitch a recognised bonus icon without a label can still be claimed
+manually. Kick requires a named claim control for either action.
 
 **Once.** The press is held down by a flag that only clears when the control goes away, so a chest
 that does not respond is pressed once rather than twice a second, and the next chest is still
@@ -1967,7 +1979,7 @@ With no saved choice, YouTube is selected when its signed-in composer becomes
 ready. Up to 200 host-channel choices are retained, with the oldest dropped when
 another is saved. These YouTube choices do not sync or enter portable backups;
 account labels remain in memory only. A saved on choice never bypasses readiness
-or the requirement to press Send or Enter.
+or the requirement to press Enter, Chat or Send.
 
 Both halves of that are deliberate. Settings live in one blob that is broadcast to every open tab
 the moment any part of it changes, and every overlay re-reads the whole thing when it arrives —
@@ -2049,7 +2061,7 @@ Driving that box means moving focus into it, so where focus was is captured firs
 back the moment the message is away — otherwise the caret is left in the page's own chat box,
 which the overlay is sitting on top of, and the next thing you type goes somewhere you cannot
 see. The overlay's input is refocused after every send for the same reason, including when you
-click the Send button rather than pressing Enter.
+click Chat or Send.
 
 It then clicks the site's send button if there is one, or presses Enter, and watches the composer
 until it empties. An empty composer is the site confirming it accepted the message; anything still
@@ -2164,7 +2176,7 @@ Two suites exist specifically to break things rather than to confirm they work:
 
 Run one suite with `node tests/run.js <name>` (
 `irc`, `kick`, `render`, `settings`, `compose`, `favourites`, `reply`, `authpages`,
-`sites`, `discovery`, `twitchEmotes`, `emotes`, `theme`, `native`, `auth`, `send`,
+`sites`, `discovery`, `twitchEmotes`, `emotes`, `theme`, `native`, `nativefooter`, `auth`, `send`,
 `states`, `resilience`, `errors`, `feed`, `navigation`, `moderation`, `channelswitch`,
 `endtoend`, `reload`, `linking`, `multitab`, `background`, `pack`, `rowheight`, `gifs`,
 `giferrand`, `cheersend`, `replymention`, `giftab`, `firefox`, `release`, `popup`, `options`,
@@ -2822,14 +2834,11 @@ was never going to see in a friendly test:
   falls back to locating the message list and climbing to its column, so a renamed wrapper does
   not break sizing; only if that fails too does the panel dock to the right of the window.
   `src/content/sites.js` is the one file to update when that happens.
-- **Kick's two chat-footer controls are easy to confuse with their neighbours.** Channel points
-  are `data-testid="channel-points-button"`, carrying the balance as the button's own text. Kicks
-  are a `kicks-balance` element *inside* a button — the little "K 0" — and pressing that button
-  opens the gift shop. Sitting beside it is `data-testid="get-kicks"`, which looks like the same
-  thing and is not: it opens a page for buying Kicks. The balance button is preferred and the
-  purchase link is a last resort, which is the difference between opening the shop and opening
-  the till. `kick.nativeControls()` in `src/content/sites.js` is the one function to update if
-  Kick moves them.
+- **Kick's gift menu and purchase page are separate.** The Kicks balance opens the
+  **Send KICKs** menu even when the balance is zero. Friendly Chat looks for
+  Kick’s `gift-shop-button` in the chat footer and reads the amount from its
+  `kicks-value` span. It excludes **Get KICKs** purchase buttons. If Kick changes
+  its markup, check `kick.nativeControls()` in `src/content/sites.js`.
 - **The Opacity setting can take contrast below AA.** The palette is built to clear 4.5:1 at the
   default 96%. Below roughly 90% the panel starts blending enough of the page underneath to erode
   that, and how far depends on what is behind it. Nothing is stopping you — it is a deliberate

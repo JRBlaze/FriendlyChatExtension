@@ -255,8 +255,13 @@ The names and their ordering are not synced, backed up or sent to a service. Ima
 come from the current chat's loaded emote sets and current platform access
 responses. Cached native images and emotes received from other viewers do not
 unlock picker access. Kick's watched-channel subscriber emotes use a subscription
-or broadcaster flag read from the same website session's channel-standing response;
-no session credential is sent to the content/background emote message bridge.
+or broadcaster flag read from the same website session's channel-standing response.
+On Kick, Friendly Chat checks enabled channel and collectible buttons in the
+current chat's native picker to fill gaps in a signed response. These additional
+names and image IDs stay in the current tab's memory. The emote loader does
+not collect your Following or Subscriptions pages. Only the shared part of a
+Kick page's catalog goes to the background cache. No session credential is sent
+over the emote message bridge.
 Unavailable emotes are hidden without deleting saved favorite or recent names. The bar's on/off preference syncs
 and is included in settings backups. Hiding the bar retains recent names; removing
 the extension deletes its local records.
@@ -312,8 +317,11 @@ extension, open once after a version update, and make no network requests.
   unrelated pages through the browser history API.
 - **Rewards and transaction-related chat information.** The overlay can display
   the Bits, Kicks and channel-point balances shown by the native page, along with
-  subscription, gift and Cheer events and related chat metadata. These features
-  can involve virtual-currency amounts or paid activity. Purchases and their
+  subscription, gift and Cheer events and related chat metadata. On Twitch, the
+  overlay may load the chat identity badge and channel points image displayed
+  on the page from `static-cdn.jtvnw.net` over HTTPS without a referrer.
+  The extension does not save these footer images or balances in its settings.
+  These features can involve virtual-currency amounts or paid activity. Purchases and their
   confirmation remain with the platform's own controls. Friendly Chat does not
   request or store credit-card numbers, bank details or billing credentials.
 - **Chat interactions.** Typed drafts, selected destinations, replies, supported
@@ -338,7 +346,10 @@ that same platform:
 - **YouTube / Google** (youtube.com and its normal page-resource services):
   for optional permitted channel suggestions, explicitly attached chat, and messages you
   choose to send through its native composer, as described above.
-- **7TV**, **BetterTTV**, and **FrankerFaceZ**: to load emotes for a channel.
+- When third-party emotes are enabled, **7TV**, **BetterTTV** and
+  **FrankerFaceZ** supply global emotes on both Twitch and Kick. Channel lookups
+  send the numeric Twitch channel ID to those providers or the numeric Kick
+  channel ID to 7TV. These requests do not include your Twitch or Kick token.
 - **recent-messages.robotty.de**: to show recent Twitch chat when you open a
   channel.
 - **GitHub** (api.github.com): unpacked Chrome builds check for newer releases.

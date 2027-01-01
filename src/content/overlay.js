@@ -74,6 +74,19 @@
     fit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
     popout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M21 3h-7M21 3v7M21 3l-9 9"/></svg>',
     popin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M14 10h7M21 10V3M21 10l-9-9"/></svg>',
+    // Only bundled paths go into the composer. The page can supply Twitch
+    // badge and points images separately, never SVG markup.
+    badge: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1 19 5v6l-4 6-5 2-5-2-4-6V5zm0 2L3 6v4.5L6.3 15l3.7 1.7 3.7-1.7 3.3-4.5V6z"/><circle cx="10" cy="8" r="2.4"/><path d="M6 13q4-5 8 0l-4 2z"/></svg>',
+    shield: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="m5 2 10 0 3 3-2 9-6 4-6-4-2-9zm.7 1.5L3.6 5.6l1.8 7.5 4.6 3 4.6-3 1.8-7.5-2.1-2.1z"/><path d="M6.5 5h7L15 6.5 13.4 12 10 14.4 6.6 12 5 6.5z"/></svg>',
+    cheer: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M1 18 5 5l10 10-13 4zm3-3 2 2 2-.6-3.4-3.5zm1.2-4 5 5 2-.6-6.4-6.3z"/><path d="m9 6 1-3 2 .7-1.8 3zm4 3 3-2 1 2-3.2 1.3zm2 3 3-1 .5 2-3 .5zm0-11 1.8 1.7L15 4.5 13.3 3zM5 2h2v2H5z"/></svg>',
+    smile: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="8.25"/><path d="M6 9h2m4 0h2m-7 3q3 4 6 0"/></svg>',
+    kickSmile: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0zm4-3h2v2H6zm6 0h2v2h-2zm-6.8 4h9.6q-1.2 4-4.8 4t-4.8-4z"/></svg>',
+    bits: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 0 18 12 10 20 2 12zm0 4-5 7.6 5-1.5 5 1.5zM6 13.7l4 4 4-4-4-1.2z"/></svg>',
+    points: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M1 10a9 9 0 1 0 18 0 9 9 0 0 0-18 0zm2 0a7 7 0 1 1 14 0 7 7 0 0 1-14 0z"/><path d="m10 4 1.8 4.2L16 10l-4.2 1.8L10 16l-1.8-4.2L4 10l4.2-1.8z"/></svg>',
+    bubbles: '<svg viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="5" r="4"/><circle cx="5" cy="14" r="4"/><circle cx="15" cy="14" r="4"/></svg>',
+    kicks: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="m6 1 8 0 5 5v8l-5 5H6l-5-5V6zm1 2L3 7v6l4 4h6l4-4V7l-4-4z"/><path d="M6 5h3v4h1V7h1V5h4v2h-1v2h-2v2h2v2h1v2h-4v-2h-1v-2H9v4H6z"/></svg>',
+    bonus: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 7h16v4H2zm1 4v7h14v-7M10 7v11M10 7C1 7 4-2 8 3zm0 0c9 0 6-9 2-4z"/></svg>',
+    chatGear: '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8.6 0h2.8l.6 2.4 2 .9 2.2-1.2 2 2-1.2 2.2.8 1.8L20 8.6v2.8l-2.2.5-.8 1.9 1.2 2.1-2 2-2.2-1.2-2 .9-.6 2.4H8.6L8 17.6l-2-.9-2.2 1.2-2-2L3 13.8l-.8-1.9L0 11.4V8.6l2.2-.5L3 6.3 1.8 4.1l2-2L6 3.3l2-.9zM5 10a5 5 0 1 0 10 0 5 5 0 0 0-10 0z"/><circle cx="10" cy="10" r="2"/></svg>',
     // A crate with something dropping into it. Drawn in the same stroked style
     // as the rest of this set rather than lifted from Twitch, but deliberately
     // the same shape Twitch uses at the foot of its chat: the point of the chip
@@ -89,6 +102,7 @@
   FCM.createOverlay = function (options) {
     const { site, channel, onCommand } = options;
     const hostPlatform = site.id;
+    const isTwitch = hostPlatform === 'twitch';
     const otherPlatform = FCM.otherPlatform(hostPlatform);
 
     let settings = { ...FCM.DEFAULT_SETTINGS };
@@ -274,8 +288,6 @@
           </button>
         </div>
 
-        <div class="fcm-native fcm-hidden"></div>
-
         <div class="fcm-composer">
           <div class="fcm-chatmodes fcm-hidden" role="status" aria-live="polite"></div>
           <div class="fcm-reply fcm-hidden"></div>
@@ -285,12 +297,14 @@
           </details>
           <div class="fcm-recent-emotes" role="group" aria-label="Recently used emotes" hidden></div>
           <div class="fcm-composer-row">
-            <button class="fcm-emote-btn" title="Emotes (or type : in the box)">&#9786;</button>
-            <button class="fcm-gif-btn fcm-hidden" type="button"
-              title="Send a GIF through Twitch's own GIF keyboard">GIF</button>
-            <div class="fcm-input" contenteditable="true" role="textbox"
+            <div class="fcm-input" contenteditable="true" role="textbox" aria-label="Send a message"
               aria-multiline="false" spellcheck="true"></div>
-            <button class="fcm-send">Send</button>
+            <button class="fcm-emote-btn" type="button" aria-label="Emotes and GIFs"
+              title="Emotes and GIFs (or type : for emotes)">${isTwitch ? ICONS.smile : ICONS.kickSmile}</button>
+          </div>
+          <div class="fcm-footer">
+            <div class="fcm-native"></div>
+            <button type="button" class="fcm-send">${isTwitch ? 'Chat' : 'Send'}</button>
           </div>
         </div>
 
@@ -333,7 +347,10 @@
     const inputEl = $('.fcm-input');
     const sendEl = $('.fcm-send');
     const emoteBtn = $('.fcm-emote-btn');
-    const gifBtn = $('.fcm-gif-btn');
+    const gifBtn = document.createElement('button');
+    gifBtn.type = 'button';
+    gifBtn.className = 'fcm-gif-btn fcm-hidden';
+    gifBtn.textContent = 'GIF';
     const targetsEl = $('.fcm-targets');
     const replyEl = $('.fcm-reply');
     const countEl = $('.fcm-count');
@@ -951,42 +968,55 @@
 
     // ── Bits, Kicks and channel points ────────────────────────────────────────
 
-    // Each platform's own name for the thing, not a name of ours.
-    const NATIVE_LABELS = {
-      twitch: { points: 'Channel Points', bits: 'Bits' },
-      kick: { points: 'Channel Points', bits: 'Kicks' },
-    };
+    // Keep each button in place across balance changes so a refresh never
+    // takes keyboard focus away or moves the caret in the editable sibling.
+    function nativeButton(container, kind, label, icon, before = null) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'fcm-native-chip';
+      button.dataset.kind = kind;
+      button.innerHTML = icon;
+      button.hidden = true;
+      button.addEventListener('click', () => openNative(kind));
+      container.insertBefore(button, before);
 
-    function nativeChip(kind, key, value, title) {
-      const btn = document.createElement('button');
-      btn.className = 'fcm-native-chip';
-      btn.dataset.kind = kind;
-      btn.title = title;
-
-      const label = document.createElement('span');
-      label.className = 'fcm-native-key';
-      label.textContent = key;
-      btn.appendChild(label);
-
-      if (value) {
-        const val = document.createElement('span');
-        val.className = 'fcm-native-val';
-        val.textContent = value;
-        btn.appendChild(val);
-      }
-
-      btn.addEventListener('click', () => openNative(kind));
-      nativeEl.appendChild(btn);
+      const amount = document.createElement('span');
+      amount.className = 'fcm-native-val';
+      button.appendChild(amount);
+      let artwork;
+      return (visible, { value = '', image = '', hint = '' } = {}) => {
+        button.hidden = !visible;
+        if (!visible) { value = image = ''; }
+        amount.textContent = value;
+        button.title = value ? `${label} (${value})` : label;
+        if (visible && hint) button.title += ' — ' + hint;
+        button.setAttribute('aria-label', button.title);
+        if (image === (artwork?.src || '')) return;
+        artwork?.remove();
+        artwork = null;
+        if (!image) return;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => img.remove());
+        img.src = image;
+        button.insertBefore(img, amount);
+        artwork = img;
+      };
     }
 
-    /**
-     * The balances the site is showing at the foot of its own chat, lifted into
-     * the overlay that covers them.
-     *
-     * The numbers are read straight off the page rather than fetched: they are
-     * the ones the account signed in here can actually spend, which is the only
-     * balance worth showing, and reading them needs no token and no scope.
-     */
+    const composerRow = $('.fcm-composer-row');
+    const identity = nativeButton(composerRow, 'identity', 'Chat Identity',
+      isTwitch ? ICONS.badge : ICONS.shield, inputEl);
+    const cheer = isTwitch && nativeButton(composerRow, 'cheer', 'Cheer with Bits', ICONS.cheer, emoteBtn);
+    const chatSettings = nativeButton($('.fcm-footer'), 'settings', 'Chat Settings', ICONS.chatGear, sendEl);
+    // Native order is also the keyboard navigation order.
+    const bits = isTwitch && nativeButton(nativeEl, 'bits', 'Bits — Power-ups & Rewards', ICONS.bits);
+    const points = nativeButton(nativeEl, 'points', 'Channel Points', isTwitch ? ICONS.points : ICONS.bubbles);
+    const kicks = !isTwitch && nativeButton(nativeEl, 'bits', 'Send KICKs', ICONS.kicks);
+    const drops = isTwitch && nativeButton(nativeEl, 'drops', 'Drops', ICONS.drops);
+    const claim = nativeButton(nativeEl, 'claim', 'Claim bonus', ICONS.bonus);
+
     // Native control discovery walks the site's footer and reads layout. Share
     // one fresh snapshot within a tick, including when only auto-claim needs it.
     // Nothing is cached across ticks or a user opening a native control.
@@ -999,105 +1029,34 @@
 
     function renderNativeBar(read) {
       if (destroyed) return;
-      // Nothing of the bar is on screen, so nothing needs reading. What is
-      // already rendered still matches the signature that built it, so whenever
-      // the panel comes back a changed balance rebuilds it on the next tick and
-      // an unchanged one correctly does nothing.
+      // When the panel returns, the next tick updates any changed controls.
       if (!visible || collapsed) return;
       // Read whether or not the balances are wanted: the GIF button follows
       // the site's emote picker, which is not a balance and not that setting.
       read = read || native.stats();
-      const stats = settings.showNativeStats === false ? null : read;
-      const signature = (stats
-        ? `${stats.points}|${stats.bits}|${stats.hasPoints}|${stats.hasBits}`
-          + `|${stats.canClaim}|${stats.hasMenu}|${stats.hasIdentity}|${stats.hasDrops}`
-        : 'off') + `|gif:${read.hasGifs}`;
+      const showBalances = settings.showNativeStats !== false;
+      const signature = JSON.stringify([showBalances, read]);
       if (signature === statsSignature) return;
       statsSignature = signature;
 
       pageHasGifs = read.hasGifs;
       updateGifButton();
 
-      const show = !!stats
-        && !!(stats.hasPoints || stats.hasBits || stats.canClaim || stats.hasIdentity
-          || stats.hasDrops);
-      nativeEl.classList.toggle('fcm-hidden', !show);
-      nativeEl.replaceChildren();
-      if (!show) return;
-
-      const meta = FCM.PLATFORM_META[hostPlatform];
-      const labels = NATIVE_LABELS[hostPlatform] || NATIVE_LABELS.twitch;
-      nativeEl.dataset.platform = hostPlatform;
-
-      // A chip for each control the site actually has, carrying its balance
-      // where there is one. Kick's Kicks button shows no number — it is still
-      // the way to send them, and it was this that kept it off the row.
-      if (stats.hasPoints) {
-        nativeChip('points', labels.points, stats.points,
-          stats.points
-            ? `${stats.points} — click to open ${meta.name}'s own ${labels.points} menu`
-            : `Open ${meta.name}'s own ${labels.points} menu`);
-      }
-      if (stats.hasBits) {
-        nativeChip('bits', labels.bits, stats.bits,
-          stats.bits
-            ? `${stats.bits} ${labels.bits} — click to open ${meta.name}'s own ${labels.bits} menu`
-            : `Open ${meta.name}'s own ${labels.bits} menu`);
-      }
-      // Drops, which is the one chip on this row that carries no number.
-      //
-      // It cannot. Twitch keeps the progress — the reward, the bar, the minutes
-      // still to watch, the count waiting to be claimed — inside a panel that is
-      // not in the page until its button is pressed, so there is nothing to read
-      // while the chip is being drawn, and a number remembered from the last
-      // time the panel was open would be a number that stopped being true the
-      // moment it was written down. This row reads balances off the page for
-      // exactly that reason, and drops is the case where the page has not
-      // written the figure down yet.
-      //
-      // So the chip says the one thing that is true whenever Twitch is drawing
-      // that button — there are drops running here, and you are earning them —
-      // and pressing it opens Twitch's own panel, where all of it is Twitch's
-      // to draw and Twitch's to keep current.
-      if (stats.hasDrops) {
-        const drops = document.createElement('button');
-        drops.className = 'fcm-native-chip fcm-native-drops';
-        drops.dataset.kind = 'drops';
-        drops.innerHTML = ICONS.drops;
-        const dropsKey = document.createElement('span');
-        dropsKey.className = 'fcm-native-key';
-        dropsKey.textContent = 'Drops';
-        drops.appendChild(dropsKey);
-        drops.title = `${meta.name} is running drops on this channel `
-          + '— click to open its own drops panel, with what you are earning '
-          + 'and how much longer you have to watch';
-        drops.addEventListener('click', () => openNative('drops'));
-        nativeEl.appendChild(drops);
-      }
-      if (stats.canClaim) {
-        const claim = document.createElement('button');
-        claim.className = 'fcm-native-chip fcm-native-claim';
-        claim.dataset.kind = 'claim';
-        claim.textContent = 'Claim bonus';
-        claim.title = `${meta.name} has a bonus waiting — click to claim it`;
-        claim.addEventListener('click', () => openNative('claim'));
-        nativeEl.appendChild(claim);
-      }
-      // Last on the row, and only when the site is showing its own control for
-      // it. This is where a viewer sets the colour their name is drawn in and
-      // which of their badges show — the one thing about their own messages
-      // that the overlay renders and cannot change, because it belongs to the
-      // platform. So it opens the platform's own dialog rather than pretending
-      // to offer it here.
-      if (stats.hasIdentity) {
-        const identity = document.createElement('button');
-        identity.className = 'fcm-native-chip fcm-native-identity';
-        identity.dataset.kind = 'identity';
-        identity.textContent = 'Chat identity';
-        identity.title = `Open ${meta.name}'s own chat identity settings `
-          + '\u2014 the colour your name is drawn in, and your badges';
-        identity.addEventListener('click', () => openNative('identity'));
-        nativeEl.appendChild(identity);
+      identity(read.hasIdentity, { image: read.identityIcon });
+      chatSettings(read.hasSettings);
+      points(showBalances && read.hasPoints, { value: read.points, image: read.pointsIcon });
+      claim(showBalances && read.canClaim);
+      if (isTwitch) {
+        cheer(read.hasCheer);
+        bits(showBalances && read.hasBits, { value: read.bits });
+        drops(showBalances && read.hasDrops);
+      } else {
+        // Keep Send KICKs clickable. The menu is resolved again on each click,
+        // even if the last balance check found no opener.
+        kicks(showBalances, {
+          value: read.bits || '0',
+          hint: read.bits ? '' : 'balance unavailable, showing 0',
+        });
       }
     }
 
@@ -1114,13 +1073,8 @@
      * someone who has collapsed the panel to watch has not stopped wanting
      * their points.
      *
-     * Only a control the site *named*. Twitch's adapter will fall back to
-     * "whichever other button the points summary has grown", which is a fair
-     * thing to offer someone and not a fair thing to press unattended — a
-     * wrong guess pressed once is a mystery, and pressed every half-second is
-     * a fault. Pressed once per chest, too: `claimed` is held until the control
-     * goes away, which is what stops a button that did not respond being
-     * hammered.
+     * Only automatically press a named control, once per chest. A bonus
+     * identified by its icon alone needs an explicit click from the viewer.
      */
     let claimed = false;
 
@@ -1130,7 +1084,7 @@
       if (claimed || !stats.claimNamed) return;
       claimed = true;
       if (!native.activate('claim')) return;
-      // The bar is showing a "Claim bonus" button that is no longer true.
+      // Refresh the bonus icon after claiming.
       statsSignature = '';
       toast(`Claimed the ${FCM.PLATFORM_META[hostPlatform].name} bonus`);
     }
@@ -1164,7 +1118,9 @@
       if (!native.activate(kind)) {
         peekHoldUntil = 0;
         setPeek(false);
-        toast(`${meta.name} is not showing that control on this page`);
+        toast(hostPlatform === 'kick' && kind === 'bits'
+          ? 'Send KICKs is unavailable in this chat right now'
+          : `${meta.name} is not showing that control on this page`);
         return;
       }
       schedulePeekCheck();
@@ -2644,7 +2600,7 @@
           : `Cannot reply on ${[...replyTo.keys()].map((p) => FCM.PLATFORM_META[p].name).join(' + ')}`;
       } else {
         inputEl.placeholder = names.length
-          ? `Message ${names.join(' + ')}…`
+          ? 'Send a message'
           : 'Connect a chat to send a message…';
       }
 
@@ -3221,7 +3177,10 @@
 
     launcher.addEventListener('click', () => setVisible(true));
     sendEl.addEventListener('click', doSend);
-    gifBtn.addEventListener('click', () => { openGifKeyboard(); });
+    gifBtn.addEventListener('click', () => {
+      compose.closeAll();
+      openGifKeyboard();
+    });
     inputEl.addEventListener('input', () => {
       resetHistoryBrowse();
       // Clearing the box abandons the reply, so the targets go back to normal.
@@ -3285,7 +3244,8 @@
           getPlatforms: () => FCM.SEND_PLATFORMS.filter(p => status[p].channel),
         });
         compose = FCM.createCompose({
-          panel, inputEl, feedEl, emoteBtn, toast,
+          panel, inputEl, feedEl, emoteBtn, gifBtn, toast,
+          beforeEmotePicker: options.beforeEmotePicker,
           onReplyTo: setReplyTo,
           onFavourites: async (list) => {
             const saved = await FCM.saveSettings({ favouriteEmotes: list });
@@ -3448,6 +3408,8 @@
         if (state === 'idle') {
           feed.dropPlatform(platform);
           FCM.resetPlatformView(platform);
+          // Leaving can remove a whole set without a subsequent catalog update.
+          if (previous) compose?.refreshEmotes?.();
         }
         // Only when this platform has arrived somewhere new. A socket dropping
         // and coming back reports connecting and connected for the same
@@ -3484,7 +3446,7 @@
       },
 
       setEmotes(platform, kind, store, replace = false) {
-        FCM.setEmotes(platform, kind, store, replace);
+        if (!FCM.setEmotes(platform, kind, store, replace)) return;
         if (recentEmotes) recentEmotes.refresh();
         if (compose?.refreshEmotes) compose.refreshEmotes();
       },

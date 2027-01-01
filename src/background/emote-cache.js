@@ -1,11 +1,9 @@
 // Last time's emote lists, kept so a channel you have been in before has its
 // emotes the moment you arrive rather than several round-trips later.
 //
-// Four providers are asked on every join — 7TV twice, BTTV, FFZ — plus up to
-// sixty pages of Helix for an account subscribed to a lot of channels. Until
-// all of that lands the picker has nothing in it and messages render emote
-// names as plain text, which on a slow connection is the first several seconds
-// of every visit.
+// The provider sets and Twitch's paged account catalog take several requests.
+// Cached native pictures help with reading chat while the fresh list loads.
+// Only the current session's response establishes native picker access.
 //
 // The cache is never the final answer. It is sent immediately and the real
 // fetch still runs, so anything added since last time arrives a moment later
@@ -114,8 +112,9 @@
      * whole channel the same way.
      */
     write(platform, channel, accountId, kind, store) {
-      if (!store || !Object.keys(store).length) return writeChain;
-      if (Object.keys(store).length > MAX_ENTRIES_PER_STORE) return writeChain;
+      // Count the account catalog once. This limit only applies to storage.
+      const size = store && Object.keys(store).length;
+      if (!size || size > MAX_ENTRIES_PER_STORE) return writeChain;
       writeChain = writeChain.then(async () => {
         const all = await readAll();
         const key = cacheKey(platform, channel, accountId);

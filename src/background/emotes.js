@@ -18,11 +18,7 @@
   'use strict';
 
   const TWITCH_EMOTE_CDN = 'https://static-cdn.jtvnw.net/emoticons/v2';
-  // Helix takes at most 25 set ids per request, and pages user emotes 100 at a
-  // time. The page cap is a guard against a cursor that never terminates, at a
-  // ceiling no real account comes close to.
   const EMOTE_SET_CHUNK = 25;
-  const MAX_EMOTE_PAGES = 60;
 
   // What a Helix emote record says about where it came from, which is what the
   // picker groups by. Null when the record says nothing, so the caller can
@@ -80,7 +76,8 @@
 
   FCM.emoteLoader = {
     /**
-     * 7TV for both platforms, BTTV and FFZ for Twitch.
+     * Global sets from all three providers on both platforms. Only 7TV uses
+     * Kick's channel ID. BTTV and FFZ channel lookups require a Twitch ID.
      *
      * Every provider keys channel sets by the platform's own numeric user id,
      * never the channel name — including 7TV's Kick integration, which 404s if
@@ -154,26 +151,24 @@
         ).then((d) => add7tv(d, true)));
       }
 
-      if (platform === 'twitch') {
-        if (platformUserId) {
-          jobs.push(FCM.getJson(
-            `https://api.betterttv.net/3/cached/users/twitch/${encodeURIComponent(platformUserId)}`
-          ).then((data) => {
-            if (!data) return;
-            [...(data.channelEmotes || []), ...(data.sharedEmotes || [])].forEach((e) => {
-              put(e.code, `https://cdn.betterttv.net/emote/${e.id}/2x`, 'BTTV', true);
-            });
-          }));
-          jobs.push(FCM.getJson(
-            `https://api.frankerfacez.com/v1/room/id/${encodeURIComponent(platformUserId)}`
-          ).then((d) => addFfz(d, true)));
-        }
-        jobs.push(FCM.getJson('https://api.betterttv.net/3/cached/emotes/global').then((list) => {
-          (list || []).forEach((e) => put(e.code,
-            `https://cdn.betterttv.net/emote/${e.id}/2x`, 'BTTV Global'));
+      if (platform === 'twitch' && platformUserId) {
+        jobs.push(FCM.getJson(
+          `https://api.betterttv.net/3/cached/users/twitch/${encodeURIComponent(platformUserId)}`
+        ).then((data) => {
+          if (!data) return;
+          [...(data.channelEmotes || []), ...(data.sharedEmotes || [])].forEach((e) => {
+            put(e.code, `https://cdn.betterttv.net/emote/${e.id}/2x`, 'BTTV', true);
+          });
         }));
-        jobs.push(FCM.getJson('https://api.frankerfacez.com/v1/set/global').then(addFfz));
+        jobs.push(FCM.getJson(
+          `https://api.frankerfacez.com/v1/room/id/${encodeURIComponent(platformUserId)}`
+        ).then((d) => addFfz(d, true)));
       }
+      jobs.push(FCM.getJson('https://api.betterttv.net/3/cached/emotes/global').then((list) => {
+        (list || []).forEach((e) => put(e.code,
+          `https://cdn.betterttv.net/emote/${e.id}/2x`, 'BTTV Global'));
+      }));
+      jobs.push(FCM.getJson('https://api.frankerfacez.com/v1/set/global').then(addFfz));
 
       await Promise.all(jobs.map((job) => job.catch(() => null)));
       return store;
@@ -184,59 +179,54 @@
      *
      * The four fetches write into one store and each is allowed to fail on its
      * own, so a token missing the emote scope still gets everything the
-     * USERSTATE set ids cover. Later writes do not overwrite earlier ones, so
-     * the most specific label a record carried is the one that survives.
+     * USERSTATE set ids cover. Resolve access by ID before choosing one
+     * picture per name, since unrelated IDs can share the same spelling.
      *
      * A viewer with no account gets whatever Helix is willing to answer without
      * one, which may be nothing at all; loadTwitchEmotes says so when that
      * happens rather than leaving the picker quietly empty.
      *
-     * @param {object} opts { clientId, token, userId, broadcasterId, setIds }
+     * @param {object} opts { clientId, token, userId, broadcasterId, setIds, current }
      * @returns {Promise<object>} name -> { url, source }
      */
     async twitchNative(opts) {
-      const { clientId, token, userId, broadcasterId, setIds } = opts || {};
+      const { clientId, token, userId, broadcasterId, setIds, current = () => true } = opts || {};
       const store = {};
       if (!clientId) return store;
 
       const headers = { 'Client-Id': clientId };
       if (token) headers.Authorization = `Bearer ${token}`;
 
-      const globalIds = new Set(), userIds = new Set(), ids = new Map();
+      const globalIds = new Set(), userIds = new Set(), byName = new Map();
       let userComplete = false;
       const put = (e, fallback, channel, selectable = true) => {
         if (!e || !e.name || !e.id) return;
-        if (!store[e.name]) {
-          store[e.name] = {
+        if (!byName.has(e.name)) byName.set(e.name, new Map());
+        const variants = byName.get(e.name);
+        const id = String(e.id);
+        if (!variants.has(id)) {
+          variants.set(id, {
             // 2.0 is the size the inline renderer uses, so the same emote is not
             // fetched twice at two different sizes.
             url: `${TWITCH_EMOTE_CDN}/${e.id}/default/dark/2.0`,
             source: twitchEmoteSource(e) || fallback || 'Twitch',
             selectable,
-          };
-          // Which channel it belongs to, as an id for now. The picker groups by
-          // channel name, and a name costs a lookup that is only worth making
-          // once for the whole set rather than once per emote. '0' is Twitch's
-          // way of saying "nobody's", which is what a global is.
-          ids.set(e.name, String(e.id));
-          if (e.owner_id && e.owner_id !== '0') store[e.name].ownerId = String(e.owner_id);
+          });
         }
-        // Marked whether or not the name was already known, because these
-        // fetches race and the channel's own list is the only one that can say
-        // an emote belongs to the channel being watched. The label is left
-        // alone: an emote is still a "Twitch Sub" emote, it is just this
-        // channel's.
-        if (selectable && ids.get(e.name) === String(e.id)) store[e.name].selectable = true;
-        if (channel) store[e.name].channel = true;
+        const emote = variants.get(id);
+        if (e.owner_id && e.owner_id !== '0') emote.ownerId = String(e.owner_id);
+        if (selectable) emote.selectable = true;
+        if (channel) emote.channel = true;
+        return id;
       };
 
-      const get = (url) => FCM.getJson(url, { headers });
+      const get = async (url) => current() ? FCM.getJson(url, { headers }) : null;
 
       const jobs = [
         get(`${FCM.TWITCH_HELIX}/chat/emotes/global`)
           .then((d) => (d && d.data ? d.data : []).forEach((e) => {
-            put(e, 'Twitch Global');
-            if (e && e.id) globalIds.add(String(e.id));
+            const id = put(e, 'Twitch Global');
+            if (id) globalIds.add(id);
           })),
       ];
 
@@ -251,19 +241,24 @@
       // this account subscribes to elsewhere.
       if (token && userId) {
         jobs.push((async () => {
+          const seen = new Set();
+          // A sparse page can be empty or repeat earlier entries. Only a
+          // finished cursor indicates a complete account-wide response.
           let cursor = '';
-          for (let page = 0; page < MAX_EMOTE_PAGES; page++) {
+          while (true) {
             const qs = `user_id=${encodeURIComponent(userId)}`
               + (broadcasterId ? `&broadcaster_id=${encodeURIComponent(broadcasterId)}` : '')
               + (cursor ? `&after=${encodeURIComponent(cursor)}` : '');
             const data = await get(`${FCM.TWITCH_HELIX}/chat/emotes/user?${qs}`);
             if (!data || !Array.isArray(data.data)) break;
             data.data.forEach((e) => {
-              put(e);
-              if (e && e.id) userIds.add(String(e.id));
+              const id = put(e);
+              if (id) userIds.add(id);
             });
             cursor = (data.pagination && data.pagination.cursor) || '';
             if (!cursor) { userComplete = true; break; }
+            if (seen.has(cursor)) break;
+            seen.add(cursor);
           }
         })());
       }
@@ -282,11 +277,16 @@
       }
 
       await Promise.all(jobs.map((job) => job.catch(() => null)));
+      if (!current()) return store;
       // A completed user response is authoritative, even when it is empty.
-      // Channel catalogs and old IRC sets do not override revoked access.
-      if (userComplete) Object.keys(store).forEach((name) => {
-        store[name].selectable = globalIds.has(ids.get(name)) || userIds.has(ids.get(name));
-      });
+      // Keep the first picture for reading if every variant is locked.
+      for (const [name, variants] of byName) {
+        for (const [id, emote] of variants) {
+          if (userComplete) emote.selectable = globalIds.has(id) || userIds.has(id);
+          if (!Object.hasOwn(store, name) || emote.selectable) store[name] = emote;
+          if (emote.selectable) break;
+        }
+      }
       await nameOwners(store, get);
       return store;
     },

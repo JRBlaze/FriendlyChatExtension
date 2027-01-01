@@ -139,7 +139,7 @@ function buildDomStub(html) {
   // "a b" descendant pairs.
   function matches(node, sel) {
     sel = String(sel).trim();
-    if (sel.includes(' ')) {
+    if (sel.includes(' ') && !/^[a-zA-Z]*\[[^\]]+\]$/.test(sel)) {
       const parts = sel.split(/\s+/);
       const last = parts.pop();
       if (!matches(node, last)) return false;
@@ -154,7 +154,8 @@ function buildDomStub(html) {
       const v = node.getAttribute(m[2]);
       if (v == null) return false;
       if (!m[4]) return true;
-      return m[3] ? v.toLowerCase().includes(m[4].toLowerCase()) : v === m[4];
+      if (m[3]) return v.toLowerCase().includes(m[4].toLowerCase());
+      return m[5] ? v.toLowerCase() === m[4].toLowerCase() : v === m[4];
     }
     m = /^([a-zA-Z]+)?\.([\w-]+)$/.exec(sel);
     if (m) {
@@ -5886,6 +5887,16 @@ suites.compose = function () {
     eq(found.length, 1, 'compose: a name in both stores is one emote in the list');
     eq(found[0].owner, 'Jynxzi', 'compose: owned by whichever store knew');
     eq(found[0].url, 'n', 'compose: drawn as the first store had it');
+    FCM.setEmotes('twitch', 'native', {
+      Clash: { url: 'native', owner: 'Other' }, SameOwner: { url: 'native', owner: 'Room' },
+    });
+    FCM.setEmotes('twitch', 'thirdparty', {
+      Clash: { url: 'provider', owner: 'Room', channel: true },
+      SameOwner: { url: 'provider', owner: 'room', channel: true },
+    });
+    const merged = FCM.allEmoteEntries();
+    eq(merged.find(e => e.name === 'Clash').channel, false, 'compose: a different owner cannot rename the current section');
+    eq(merged.find(e => e.name === 'SameOwner').channel, true, 'compose: matching owners can supply a missing channel flag');
   }
 
   // ── What the picker groups by ─────────────────────────────────────────────
@@ -5909,8 +5920,7 @@ suites.compose = function () {
 
   // ── Collectibles are their own section, and they are the viewer's ──────────
   //
-  // Kick's own picker gives the emotes an account has collected a heading of
-  // their own, above the channel's. They belong to the viewer rather than to
+  // Kick gives collectibles their own heading. They belong to the viewer rather than to
   // anywhere they are used, so they carry no owner and must not be swept into
   // the channel's section by one.
   {
@@ -5998,9 +6008,7 @@ suites.compose = function () {
   //
   // The list is keyed by bare name across both platforms and Twitch is walked
   // first, so a Twitch emote wins a shared name and is what gets drawn. It must
-  // not come away marked a collectible: the picker files a section by that mark
-  // and sorts it above everything, so one shared name would put the whole of
-  // Twitch's global set under a Kick heading at the top of the picker.
+  // not inherit a collectible flag from the linked platform.
   {
     FCM.setEmotes('twitch', 'native', {
       Slime: { url: 'https://t/slime.png', source: 'Twitch Global' },
@@ -6014,52 +6022,74 @@ suites.compose = function () {
     eq(shared[0].collectible, false, 'compose: and not marked a collectible by the one that did not');
   }
 
-  // ── What the picker actually draws ────────────────────────────────────────
-  //
-  // The headline of the collectibles work is a section of its own, above the
-  // channel being watched, and until this was lifted out of the panel there was
-  // no way to ask for it: the grouping and the order live between a DOM element
-  // and an innerHTML write.
+  // The same merged list is ordered for the site hosting the composer.
   {
     const entry = (name, extra) => ({ name, url: `https://k/${name}.png`, ...extra });
-    const sections = (items, favs) => FCM.pickerSections(items, favs || [])
-      .map((sec) => `${sec.title} (${sec.entries.length})`);
-
-    eq(sections([
-      entry('globalOne', { source: 'Kick Global' }),
-      entry('bwanaSub', { source: 'Kick Channel', owner: 'Bwana' }),
-      entry('theirs', { source: 'Kick Channel', channel: true, owner: 'somechannel' }),
-      entry('mine', { source: 'Kick Collectibles', collectible: true }),
-    ]), [
-      'Kick Collectibles (1)',
-      'somechannel <em>· this channel</em> (1)',
-      'Bwana (1)',
-      'Kick Global (1)',
-    ], 'compose: collectibles lead, then this channel, then other channels, then what nobody owns');
-
-    // Starred emotes still come first, above even the collectibles, and in the
-    // order they were starred.
-    eq(sections([
-      entry('mine', { source: 'Kick Collectibles', collectible: true }),
-      entry('starB', { source: 'Kick Global' }),
-      entry('starA', { source: 'Kick Global' }),
-    ], ['starA', 'starB']), ['★ Favourites (2)', 'Kick Collectibles (1)'],
-    'compose: favourites still lead, and a starred emote is not listed twice');
-
-    // A collectible that also carries a channel does not take that channel's
-    // heading with it, and does not leave the channel marked as the room.
-    const withOwner = FCM.pickerSections([
-      entry('mine', { source: 'Kick Collectibles', collectible: true, channel: true, owner: 'somechannel' }),
-      entry('theirs', { source: 'Kick Channel', channel: true, owner: 'somechannel' }),
-    ], []);
-    eq(withOwner.map((sec) => sec.title),
-      ['Kick Collectibles', 'somechannel <em>· this channel</em>'],
-      'compose: a collectible keeps its own heading and leaves the channel marker alone');
-
-    // The heading is escaped: a channel names itself, and the section title is
-    // written into the picker as markup.
-    eq(FCM.pickerSections([entry('x', { source: 'Kick Channel', owner: '<img src=x onerror=alert(1)>' })], [])[0].title,
-      '&lt;img src=x onerror=alert(1)&gt;', 'compose: a channel cannot name itself into the picker’s markup');
+    const items = [
+      entry('global', { source: 'Kick Global' }),
+      entry('z', { owner: 'Zebra', source: 'Twitch Follow' }),
+      entry('favB', { source: 'Kick Emoji' }),
+      entry('mine', { collectible: true, channel: true, owner: 'Somewhere', source: 'Kick Collectibles' }),
+      entry('kick', { platform: 'kick', owner: 'KickHost', channel: true, source: 'Kick Channel' }),
+      entry('a', { owner: 'apple', source: 'Kick Channel' }),
+      entry('twitch', { platform: 'twitch', channel: true, owner: 'TwitchHost', source: 'Twitch Sub' }),
+      entry('favA', { owner: 'Zebra' }),
+      entry('a2', { owner: 'Apple', source: 'Twitch Sub' }),
+      entry('emoji', { source: 'Kick Emoji' }),
+      entry('third', { source: '7TV Global' }),
+      entry('current', { platform: 'kick', owner: 'kickhost', channel: true, source: '7TV' }),
+      entry('bits', { owner: 'Zebra', source: 'Twitch Bits' }),
+      entry('reward', { source: 'Twitch Rewards' }),
+      entry('prime', { source: 'Twitch Prime' }),
+      entry('hype', { source: 'Twitch Hype Train' }),
+      entry('smile', { source: 'Twitch Global' }),
+      entry('bttvChannel', { source: 'BTTV', channel: true }),
+      entry('ffzGlobal', { source: 'FFZ Global' }),
+      entry('bttvGlobal', { source: 'BTTV Global' }),
+      entry('ffzChannel', { source: 'FFZ', owner: 'KickHost', channel: true }),
+    ];
+    const picker = (platform, channel, list = items) =>
+      FCM.pickerSections(list, ['favA', 'missing', 'favB'], platform, channel);
+    const labels = list => list.map(section => section.title);
+    eq(FCM.pickerSections([], null, 'twitch'), [], 'compose: an empty catalog with no saved favourites has no headings');
+    const kick = picker('kick', 'kickhost');
+    eq(labels(kick), ['★ Favourites', 'KickHost <em>· this channel</em>', 'Collectible Emotes',
+      'Global Emotes', 'Apple', 'TwitchHost', 'Zebra', 'Twitch Hype Train', 'Twitch Prime', 'Twitch Rewards',
+      '7TV', 'BetterTTV', 'FrankerFaceZ'],
+    'compose: Kick shows favourites, current channel, collectibles, globals, alphabetical owners, then extra linked sources');
+    eq(kick.map(section => section.entries.map(e => e.index)),
+      [[7, 2], [4], [3], [0, 9, 16], [5, 8], [6], [1, 12], [15], [14], [13], [10, 11], [17, 19], [18, 20]],
+      'compose: Kick preserves favourite order and original click indexes exactly once');
+    const twitch = picker('twitch', 'twitchhost');
+    eq(labels(twitch), ['★ Favourites', 'TwitchHost <em>· this channel</em>', 'Apple', 'KickHost',
+      'Zebra', 'Unlocked Emotes', 'Global Emotes', '7TV', 'BetterTTV', 'FrankerFaceZ'],
+    'compose: Twitch shows favourites, channel, alphabetical owners, unlocked, globals and providers');
+    eq(twitch.map(section => section.entries.map(e => e.index)),
+      [[7, 2], [6], [5, 8], [4], [1], [3, 12, 13, 14, 15], [0, 9, 16], [10, 11], [17, 19], [18, 20]],
+      'compose: Twitch groups personal unlocks without duplicating favourites or losing click indexes');
+    eq(labels(FCM.pickerSections(items.slice(17), ['bttvChannel'], 'twitch', 'room')),
+      ['★ Favourites', 'BetterTTV', 'FrankerFaceZ'], 'compose: a provider favourite stays above its provider');
+    eq(labels(picker('kick', 'room', [items[3], items[7]])), ['★ Favourites', 'Collectible Emotes'],
+      'compose: a collectible takes no owner or current marker and empty sections disappear');
+    eq(labels(picker('twitch', 'room', [
+      entry('one', { platform: 'twitch', channel: true, source: 'Twitch Channel' }),
+      entry('two', { owner: 'Room', source: 'Twitch Follow' }),
+      entry('three', { platform: 'twitch', channel: true, owner: 'Room', source: 'Twitch Bits' }),
+      entry('four', { source: 'Twitch Sub' }),
+    ])), ['Room <em>· this channel</em>', 'Unlocked Emotes'],
+    'compose: unresolved owners and channel provider sets share one current heading');
+    eq(labels(picker('twitch', 'room', [entry('linked', { owner: 'Room', platform: 'kick', channel: true })])),
+      ['Room'], 'compose: an identical name on the other platform does not identify the host');
+    eq(labels(picker('kick', '', [entry('x', { channel: true })])),
+      ['Channel Emotes <em>· this channel</em>'], 'compose: unnamed current channel has a readable heading');
+    eq(labels(picker('kick', 'room', [items[0], entry('x', { owner: 'Global Emotes' }), entry('unknown', {})])),
+      ['Global Emotes', 'Global Emotes', 'Emotes'], 'compose: a channel name cannot merge into a category');
+    eq(labels(picker('twitch', 'room', [entry('x', { owner: '<img src=x onerror=alert(1)>' })])),
+      ['&lt;img src=x onerror=alert(1)&gt;'], 'compose: a channel cannot name itself into the picker’s markup');
+    eq(labels(picker('kick', 'room', [entry('y', { owner: '<b>Room</b>', channel: true })])),
+      ['&lt;b&gt;Room&lt;/b&gt; <em>· this channel</em>'], 'compose: the current title is also escaped');
+    eq(FCM.allEmoteEntries().find(e => e.name === 'Slime').platform, 'twitch',
+      'compose: a same-name emote retains its original platform in a linked chat');
   }
 
   // A label that was never a guess is not overwritten by a later arrival — the
@@ -7738,13 +7768,17 @@ suites.discovery = function () {
 // Every Twitch emote the viewer may use. Four sources, each knowing something
 // the others do not, merged into one store.
 suites.twitchEmotes = function () {
-  function build({ userPages = [], sets = {}, fail = [] } = {}) {
+  function build({ userPages = [], sets = {}, fail = [], delay } = {}) {
     const calls = [];
     const sandbox = makeSandbox({
       fetch: async (url) => {
         const u = String(url);
         calls.push(u);
+        if (delay && u.includes(delay)) await new Promise(resolve => setImmediate(resolve));
         if (fail.some((f) => u.includes(f))) return { ok: false, status: 401, json: async () => ({}) };
+        if (u.includes('/users?id=7')) {
+          return { ok: true, json: async () => ({ data: [{ id: '7', display_name: 'OtherRoom' }] }) };
+        }
         if (u.includes('/chat/emotes/global')) {
           return { ok: true, json: async () => ({ data: [
             { id: 'g1', name: 'GlobalOne', emote_type: 'globals' },
@@ -7780,6 +7814,7 @@ suites.twitchEmotes = function () {
     {
       const t = build();
       eq(await t.FCM.emoteLoader.twitchNative({}), {}, 'twitch emotes: no client id, no request');
+      eq(await t.FCM.emoteLoader.twitchNative(), {}, 'twitch emotes: no connection options, no request');
       eq(t.calls.length, 0, 'twitch emotes: and nothing is fetched');
     }
 
@@ -7856,14 +7891,84 @@ suites.twitchEmotes = function () {
       eq(store.ChanSub.source, 'Twitch Sub', 'twitch emotes: the same emote from two sources appears once');
     }
 
-    // A cursor that never terminates has to terminate.
+    // A locked channel entry and a stale IRC set can each have the same text
+    // as a different emote returned by the authoritative user list.
+    for (const delay of ['/chat/emotes/user', '/chat/emotes?broadcaster_id=']) {
+      const t = build({ delay, userPages: [{ data: [
+        { id: 'mine', name: 'ChanSub', emote_type: 'follower', owner_id: '7' },
+        { id: 'c2', name: 'ChanBits', emote_type: 'bitstier' },
+      ] }], sets: { old: [{ id: 'expired', name: 'ChanSub' }, { id: 'old', name: 'Expired' }] } });
+      const store = await t.FCM.emoteLoader.twitchNative({
+        clientId: 'cid', token: 'tok', userId: '55', broadcasterId: '123', setIds: ['old'],
+      });
+      ok(store.ChanSub.selectable && store.ChanSub.url.includes('/mine/'),
+        'twitch emotes: the usable ID wins despite a late ' + delay);
+      eq(store.ChanSub.source, 'Twitch Follow', 'twitch emotes: the winning ID carries its own source');
+      eq(store.ChanSub.owner, 'OtherRoom', 'twitch emotes: owner lookup uses the eligible ID');
+      ok(!store.ChanSub.channel, 'twitch emotes: a different ID cannot mark this emote as the channel’s');
+      ok(store.ChanBits.channel && store.ChanBits.selectable,
+        'twitch emotes: the same ID still combines channel and user information');
+      eq(store.Expired.selectable, false, 'twitch emotes: a completed list overrides expired IRC IDs');
+    }
+
+    const opts = { clientId: 'cid', token: 'tok', userId: '55', broadcasterId: '123' };
+    const page = (i, cursor) => ({ data: [{ id: 'id' + i, name: 'P' + i }], pagination: { cursor } });
+    const requests = t => t.calls.filter(url => url.includes('/chat/emotes/user'));
     {
-      const pages = [];
-      for (let i = 0; i < 200; i++) pages.push({ data: [{ id: `p${i}`, name: `P${i}` }], pagination: { cursor: String(i + 1) } });
+      const t = build({ userPages: [page(0, '')], fail: ['/chat/emotes/global', '/chat/emotes?', '/chat/emotes/set'] });
+      const store = await t.FCM.emoteLoader.twitchNative({ ...opts, setIds: ['missing'] });
+      eq(Object.keys(store), ['P0'], 'twitch emotes: missing catalogs do not hide the user list');
+      const early = build({ userPages: [page(0, '')] });
+      await early.FCM.emoteLoader.twitchNative({ ...opts, broadcasterId: null });
+      ok(!requests(early)[0].includes('broadcaster_id'), 'twitch emotes: first load may precede ROOMSTATE');
+    }
+    {
+      const { FCM } = build();
+      FCM.getJson = async url => {
+        if (url.includes('/chat/emotes/global')) return { data: [null, { id: 'global', name: 'Valid' }] };
+        if (url.includes('/chat/emotes?')) return { data: { malformed: true } };
+        if (url.includes('/chat/emotes/user')) return { data: [] };
+        return { data: [{ id: 'old', name: 'Valid' }, { id: 'other', name: 'Locked' }] };
+      };
+      const store = await FCM.emoteLoader.twitchNative({ ...opts, setIds: ['old'] });
+      ok(store.Valid.selectable && store.Valid.url.includes('/global/'),
+        'twitch emotes: malformed channel data cannot hide a valid global ID');
+      eq(store.Locked.selectable, false, 'twitch emotes: an empty completed list still revokes IRC access');
+    }
+    {
+      const userPages = Array.from({ length: 64 }, (_, i) => page(i, i === 63 ? '' : String(i + 1)));
+      const t = build({ userPages, sets: { old: [{ id: 'expired', name: 'Expired' }] } });
+      const store = await t.FCM.emoteLoader.twitchNative({ ...opts, setIds: ['old'] });
+      eq(requests(t).length, 64, 'twitch emotes: advances past the old 60-page cutoff');
+      ok(requests(t).every(url => url.includes('broadcaster_id=123') && url.includes('user_id=55')),
+        'twitch emotes: every page stays scoped to the same viewer and broadcaster');
+      ok(userPages.every((_, i) => store['P' + i]?.selectable), 'twitch emotes: every user page is selectable');
+      eq(store.Expired.selectable, false, 'twitch emotes: the last page makes a large list authoritative');
+    }
+
+    for (const pages of [[page(0, '1'), page(1, '1')], [page(0, '1'), page(1, '2'), page(2, '1')]]) {
+      const t = build({ userPages: pages, sets: { current: [{ id: 'fallback', name: 'Fallback' }] } });
+      const store = await t.FCM.emoteLoader.twitchNative({ ...opts, setIds: ['current'] });
+      eq(requests(t).length, pages.length, 'twitch emotes: never reuse a cursor, even in a longer cycle');
+      ok(store.P1.selectable && store.Fallback.selectable,
+        'twitch emotes: interrupted pagination retains partial results and current IRC fallback');
+    }
+
+    {
+      const pages = [page(0, '1'), page(0, '2'), page(0, '3'), page(0, '4'),
+        { data: [], pagination: { cursor: '5' } }, { data: [], pagination: { cursor: '6' } },
+        { data: [], pagination: { cursor: '7' } }, page(7, '')];
       const t = build({ userPages: pages });
-      await t.FCM.emoteLoader.twitchNative({ clientId: 'cid', token: 'tok', userId: '55' });
-      ok(t.calls.filter((c) => c.includes('/chat/emotes/user')).length <= 60,
-        'twitch emotes: a runaway cursor is capped');
+      const store = await t.FCM.emoteLoader.twitchNative(opts);
+      eq(requests(t).length, pages.length, 'twitch emotes: sparse and overlapping pages still advance');
+      ok(store.P7?.selectable, 'twitch emotes: an unlock after several empty pages is available');
+    }
+
+    {
+      const t = build({ userPages: [page(0, '1'), page(1, '')] });
+      const store = await t.FCM.emoteLoader.twitchNative({ ...opts, current: () => !requests(t).length });
+      eq(requests(t).length, 1, 'twitch emotes: leaving the channel stops pagination');
+      eq(store, {}, 'twitch emotes: a retired join does not return partial results');
     }
   })();
 };
@@ -7907,8 +8012,7 @@ suites.emotes = function () {
       const { FCM, calls } = build();
       const store = await FCM.emoteLoader.thirdParty('twitch', 'somechannel', '71092938');
       eq(store.GlobalPog.url, 'https://cdn.7tv.app/emote/1/2x.webp', 'emotes: 7TV global url built from host+file');
-      // A provider's global set says so, rather than sharing a label with the
-      // channel's own set — they end up as different sections in the picker.
+      // Keep the original source labels even when one heading contains both.
       eq(store.GlobalPog.source, '7TV Global', 'emotes: a provider global says it is global');
       eq(store.ChannelPog.source, '7TV', "emotes: the channel's set keeps the plain name");
       eq(store.bttvGlobal.source, 'BTTV Global', 'emotes: and the same for BTTV');
@@ -7919,9 +8023,7 @@ suites.emotes = function () {
 
       // ── Which set an emote came from ──
       //
-      // The picker puts the channel's own emotes at the top, and only the fetch
-      // an emote arrived on knows whose set it was in — every provider labels
-      // both its global and its channel sets with the same name.
+      // Only the fetch an emote arrived on knows whose set it was in.
       eq(store.ChannelPog.channel, true, "emotes: 7TV's channel set is marked as the channel's");
       eq(store.bttvChan.channel, true, "emotes: so is BTTV's");
       eq(store.ffzEmote.channel, true, "emotes: and FFZ's room set");
@@ -7979,9 +8081,24 @@ suites.emotes = function () {
         'emotes: 7TV kick lookup uses the numeric user id, not the slug');
       ok(!calls.some((c) => c.includes('/users/kick/xqc')),
         'emotes: the kick slug is never used as a 7TV key');
-      ok(!calls.some((c) => c.includes('betterttv') || c.includes('frankerfacez')),
-        'emotes: BTTV and FFZ are skipped for Kick (they are Twitch-keyed)');
+      ok(!calls.some(c => c.includes('/cached/users/') || c.includes('/room/id/')),
+        'emotes: Kick IDs are never used for Twitch-specific BTTV and FFZ channel lookups');
+      eq(store.bttvGlobal.source, 'BTTV Global', 'emotes: Kick also receives the BTTV global set');
+      eq(store.ffzEmote.source, 'FFZ Global', 'emotes: Kick also receives the FFZ global set');
+      ok(!store.bttvGlobal.channel && !store.ffzEmote.channel, 'emotes: shared globals have no channel owner');
       eq(store.ChannelPog.source, '7TV', 'emotes: kick channel 7TV set loaded');
+    }
+
+    {
+      const { FCM } = build();
+      FCM.getJson = async url => {
+        if (url.includes('/cached/users/')) return {};
+        if (url.includes('/cached/emotes/global')) return { malformed: true };
+        if (url.includes('/set/global')) return { sets: { 1: { emoticons: [{ name: 'OnlyFFZ', urls: { 2: '//cdn.ffz/2' } }] } } };
+        return null;
+      };
+      const store = await FCM.emoteLoader.thirdParty('twitch', 'chan', '1');
+      eq(Object.keys(store), ['OnlyFFZ'], 'emotes: incomplete channel data and a malformed global set leave FFZ available');
     }
 
     {
@@ -8076,6 +8193,418 @@ suites.theme = function () {
     'theme: "darkroom" is not a dark-mode marker');
   eq(detect({ htmlClass: 'has-light-sidebar', chain: ['rgb(255,255,255)'] }), 'light',
     'theme: hyphenated markers still resolve sensibly');
+};
+
+// Exercise both real site adapters and the bridge, including controls that
+// disappear between the last render and a click.
+suites.nativefooter = function () {
+  function page(id, buttons) {
+    const clicks = [];
+    const sandbox = buildDomStub(el => el('main', {}, [
+      el('button', { id: 'player-settings', 'aria-label': 'Chat Settings' }),
+      el('div', id === 'kick' ? { id: 'chatroom-footer' } : { class: 'chat-input' }, [
+        el('div', { 'data-test-selector': 'chat-input-buttons-container' }, buttons(el)),
+      ]),
+    ]));
+    sandbox.getComputedStyle = () => ({ display: 'block', visibility: 'visible' });
+    const FCM = load(sandbox, ...SHARED, 'src/content/native.js', 'src/content/sites.js');
+    for (const button of sandbox.document.querySelectorAll('button,[role="button"]')) {
+      button.click = () => clicks.push(button.id);
+    }
+    const bridge = FCM.createNativeBridge(FCM.SITES[id]);
+    return { bridge, clicks, get: selector => sandbox.document.querySelector(selector) };
+  }
+
+  const cdn = 'https://static-cdn.jtvnw.net/';
+  const badge = cdn + 'badges/v1/example/1';
+  const points = cdn + 'channel-points-icons/123/example/image-1.png';
+  const twitch = page('twitch', el => [
+    el('button', { id: 'badge', 'data-a-target': 'chat-badge-carousel-badge-icon' },
+      [el('img', { id: 'identity-icon', src: badge })]),
+    el('div', { 'data-test-selector': 'community-points-summary' }, [
+      el('button', { id: 'balances', 'aria-label': 'Power-ups & Rewards' }, [
+        el('span', { 'data-test-selector': 'bits-balance-string', _text: '62' }),
+        el('span', {}, [
+          el('img', { id: 'points-icon', src: points }),
+          el('span', { 'data-test-selector': 'copo-balance-string', _text: '17.3K' }),
+        ]),
+      ]),
+      el('button', { id: 'cheer', 'data-a-target': 'bits-button' }),
+      el('button', { id: 'drops', 'data-a-target': 'drops-button' }),
+    ]),
+    el('button', { id: 'gear', 'data-a-target': 'chat-settings' }),
+    el('button', { id: 'submit', 'data-a-target': 'chat-send-button', _text: 'Chat' }),
+  ]);
+  eq(twitch.bridge.stats(), { points: '17.3K', bits: '62', hasPoints: true, hasBits: true,
+    canClaim: false, claimNamed: false, hasIdentity: true, hasSettings: true, hasCheer: true,
+    identityIcon: badge, pointsIcon: points, hasDrops: true, hasGifs: false, hasMenu: true },
+    'footer: Twitch exposes both amounts, custom images and separate actions without a false bonus');
+  for (const kind of ['identity', 'cheer', 'bits', 'points', 'settings', 'drops']) {
+    ok(twitch.bridge.activate(kind), 'footer: Twitch opens ' + kind);
+  }
+  eq(twitch.bridge.activate('claim'), false, 'footer: Cheer and Drops inside the summary are never bonus claims');
+  eq(twitch.bridge.activate('invalid'), false, 'footer: an unknown action cannot open another menu');
+  eq(twitch.clicks, ['badge', 'cheer', 'balances', 'balances', 'gear', 'drops'],
+    'footer: both amounts open rewards, only the confetti button opens Cheer, and Send is untouched');
+
+  const nested = page('twitch', el => [
+    el('button', { 'aria-label': 'Bits and Points Balances' }, [
+      el('img', { src: cdn + 'bits.png' }),
+      el('img', { src: points }),
+      el('span', {}, [el('span', { 'data-test-selector': 'copo-balance-string', _text: '10' })]),
+    ]),
+  ]);
+  eq(nested.bridge.stats().pointsIcon, points, 'footer: find custom points artwork across nested balance wrappers');
+
+  const image = twitch.get('#identity-icon');
+  image.currentSrc = badge + 'x';
+  eq(twitch.bridge.stats().identityIcon, badge + 'x', 'footer: prefer the badge currently selected by the page');
+  for (const unsafe of ['http://static-cdn.jtvnw.net/x', 'https://static-cdn.jtvnw.net.example/x',
+    'https://static-cdn.jtvnw.net@bad.example/x', 'data:image/png;base64,AA', 'javascript:void(0)']) {
+    image.currentSrc = unsafe;
+    twitch.get('#points-icon')._attrs.src = unsafe;
+    eq(twitch.bridge.stats().identityIcon, '', 'footer: untrusted badge rejected');
+    eq(twitch.bridge.stats().pointsIcon, '', 'footer: untrusted points image rejected');
+  }
+  twitch.get('#gear').disabled = true;
+  twitch.get('#cheer')._attrs['aria-disabled'] = 'true';
+  twitch.get('#balances')._attrs._hidden = true;
+  const hidden = twitch.bridge.stats();
+  ok(!hidden.hasSettings && !hidden.hasCheer && !hidden.hasPoints && !hidden.hasBits,
+    'footer: disabled and stale controls disappear even if their values are still present');
+  for (const kind of ['bits', 'points', 'settings', 'cheer']) {
+    eq(twitch.bridge.activate(kind), false, 'footer: a stale ' + kind + ' control refuses activation');
+  }
+
+  const cheerOnly = page('twitch', el => [el('button', { 'aria-label': 'Cheer' })]);
+  const single = cheerOnly.bridge.stats();
+  ok(single.hasCheer && !single.hasBits && !single.hasSettings,
+    'footer: Cheer alone creates no balance or player settings control');
+  eq(cheerOnly.bridge.activate('bits'), false, 'footer: missing rewards cannot fall back to Cheer');
+  const rewards = page('twitch', el => [
+    el('button', { id: 'open', 'aria-label': 'Power-ups & Rewards' }),
+    el('button', { id: 'gear', title: 'Chat Settings' }),
+  ]);
+  ok(rewards.bridge.stats().hasPoints, 'footer: named rewards may have no visible amount');
+  eq(rewards.bridge.activate('cheer'), false, 'footer: rewards never stand in for Cheer');
+  ok(rewards.bridge.activate('settings'), 'footer: title fallback opens only the gear');
+  eq(rewards.clicks, ['gear'], 'footer: site settings are scoped to the composer');
+  // Twitch has shipped the input and its buttons in different wrappers.
+  for (const attrs of [{ class: 'chat-input' }, { 'data-test-selector': 'chat-input-buttons-container' }]) {
+    const sandbox = buildDomStub(el => el('main', {}, [
+      el('div', attrs, [
+        el('button', { 'aria-label': 'Cheer' }),
+        el('button', { 'data-a-target': 'chat-settings' }),
+      ]),
+    ]));
+    const FCM = load(sandbox, ...SHARED, 'src/content/native.js', 'src/content/sites.js');
+    const read = FCM.createNativeBridge(FCM.SITES.twitch).stats();
+    ok(read.hasSettings && read.hasCheer, 'footer: gear and Cheer work with one composer wrapper');
+  }
+  const siblings = buildDomStub(el => el('main', {}, [
+    el('div', { class: 'chat-input' }, [
+      el('div', { class: 'community-points-summary' }, [
+        el('button', { 'aria-label': 'Bits and Points Balances' }),
+      ]),
+      el('button', { 'aria-label': 'Cheer' }),
+      el('button', { 'aria-label': 'Chat Settings' }),
+    ]),
+  ]));
+  const adapters = load(siblings, ...SHARED, 'src/content/native.js', 'src/content/sites.js');
+  const siblingStats = adapters.createNativeBridge(adapters.SITES.twitch).stats();
+  ok(siblingStats.hasSettings && siblingStats.hasCheer && siblingStats.hasPoints,
+    'footer: Twitch can place the gear and Cheer beside a summary that is the only known footer');
+
+  const split = buildDomStub(el => el('main', {}, [
+    el('div', { class: 'chat-input' }),
+    el('div', { 'data-test-selector': 'chat-input-buttons-container' }, [
+      el('button', { 'aria-label': 'Cheer' }),
+      el('button', { 'data-a-target': 'chat-badge-carousel-badge-icon' }),
+    ]),
+  ]));
+  const splitFCM = load(split, ...SHARED, 'src/content/native.js', 'src/content/sites.js');
+  const splitStats = splitFCM.createNativeBridge(splitFCM.SITES.twitch).stats();
+  ok(splitStats.hasCheer && splitStats.hasIdentity, 'footer: controls can be siblings of the Twitch text box');
+
+  for (const id of ['twitch', 'kick']) {
+    const onlyClaim = page(id, el => [el('button', {
+      id: 'claim', 'data-test-selector': 'community-points-claim', 'aria-label': 'Claim channel points',
+    })]);
+    const stats = onlyClaim.bridge.stats();
+    ok(stats.canClaim && !stats.hasPoints, 'footer: the only claim control is not a points menu on ' + id);
+    eq(onlyClaim.bridge.activate('points'), false, 'footer: points never trigger a bonus claim on ' + id);
+    eq(onlyClaim.clicks, [], 'footer: no unexpected claim');
+  }
+
+  rewards.get('#gear').click = () => { throw new Error('control detached'); };
+  eq(rewards.bridge.activate('settings'), false, 'footer: losing a gear mid-click fails without retry');
+  const send = page('twitch', el => [
+    el('button', { 'aria-label': 'Chat settings', 'data-a-target': 'chat-send-button' }),
+  ]);
+  eq(send.bridge.activate('settings'), false, 'footer: mislabeled Twitch Send cannot open settings');
+  const kickSend = page('kick', el => [
+    el('button', { id: 'send-message-button', 'data-testid': 'channel-points-button' }, [
+      el('span', { 'data-testid': 'identity-badge-chat_identity' }),
+    ]),
+  ]);
+  eq(kickSend.bridge.activate('points'), false, 'footer: mislabeled Kick Send cannot open points');
+  eq(kickSend.bridge.activate('identity'), false, 'footer: mislabeled Kick Send cannot open identity');
+
+  const bonus = page('twitch', el => [el('div', { class: 'community-points-summary' }, [
+    el('button', { id: 'bonus' }, [el('span', { class: 'claimable-bonus__icon' })]),
+    el('button', { id: 'bits' }, [el('span', { 'data-test-selector': 'bits-balance-string', _text: '0' })]),
+  ])]);
+  const manual = bonus.bridge.stats();
+  ok(manual.hasBits && !manual.hasPoints && manual.canClaim && !manual.claimNamed,
+    'footer: bonus icon permits manual claim only and a lone Bits amount stays distinct');
+  ok(bonus.bridge.activate('claim'), 'footer: the explicit bonus shortcut remains available');
+  eq(bonus.clicks, ['bonus'], 'footer: the manual bonus targets only its own button');
+  const named = page('twitch', el => [el('button', { 'aria-label': 'Claim Bonus' })]);
+  ok(named.bridge.stats().claimNamed, 'footer: named bonuses still support the existing auto-claim setting');
+
+  const kick = page('kick', el => [
+    el('button', { id: 'points', 'data-testid': 'channel-points-button', _text: '22.8K' }),
+    el('button', { id: 'buy', 'data-testid': 'get-kicks' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('span', { 'data-testid': 'kicks-balance', _text: '450' }),
+    el('button', { id: 'gift' }, [el('span', { 'data-testid': 'kicks-balance', _text: '0' })]),
+    el('button', { id: 'badge' }, [el('svg', { 'data-ds-icon': 'IdentityBadge' })]),
+    el('button', { id: 'gear' }, [el('svg', { 'data-ds-icon': 'Settings' })]),
+    el('button', { id: 'send-message-button' }),
+  ]);
+  eq(kick.bridge.stats(), { points: '22.8K', bits: '0', hasPoints: true, hasBits: true,
+    canClaim: false, claimNamed: false, hasIdentity: true, hasSettings: true, hasCheer: false,
+    identityIcon: '', pointsIcon: '', hasDrops: false, hasGifs: false, hasMenu: true },
+    'footer: Kick finds its actual gift control including zero, not the shop label or Get Kicks');
+  for (const kind of ['identity', 'points', 'bits', 'settings']) {
+    ok(kick.bridge.activate(kind), 'footer: Kick opens ' + kind);
+  }
+  for (const kind of ['cheer', 'drops']) {
+    eq(kick.bridge.activate(kind), false, 'footer: Kick cannot open Twitch ' + kind);
+  }
+  eq(kick.clicks, ['badge', 'points', 'gift', 'gear'], 'footer: Kick never clicks Get Kicks or Send');
+
+  // The live Kick footer uses a gift-shop button, a KicksColor icon and
+  // a separate kicks-value span. There is no kicks-balance attribute.
+  const liveShop = page('kick', el => [
+    el('button', { id: 'old', 'aria-label': 'Send KICKs' }),
+    el('button', { id: 'points', type: 'button', 'data-testid': 'channel-points-button', _text: '22.8K' }),
+    el('button', { id: 'buy', 'data-testid': 'get-kicks' }, [el('svg', { 'data-ds-icon': 'KicksColor' })]),
+    el('button', { id: 'hidden', _hidden: true, 'data-testid': 'gift-shop-button' }),
+    el('span', {}, [el('button', { id: 'shop', type: 'button', 'data-testid': 'gift-shop-button', 'data-state': 'closed' }, [
+      el('svg', { 'data-ds-icon': 'KicksColor' }),
+      el('span', { 'data-testid': 'kicks-value', _text: '0' }),
+    ])]),
+  ]);
+  eq(liveShop.bridge.stats().bits, '0', 'footer: real kicks-value zero is read from the current Kick footer');
+  ok(liveShop.bridge.activate('bits'), 'footer: the native gift shop opens at zero');
+  liveShop.get('[data-testid="kicks-value"]').textContent = '2.4K';
+  eq(liveShop.bridge.stats().bits, '2.4K', 'footer: current Kick amount is read separately from the icon');
+  ok(liveShop.bridge.activate('bits'), 'footer: the same opener works after a balance change');
+  eq(liveShop.clicks, ['shop', 'shop'], 'footer: the verified shop button takes precedence over unrelated matches');
+
+  const duplicateValue = page('kick', el => [
+    el('button', { id: 'shop', type: 'button', 'data-testid': 'gift-shop-button' }, [
+      el('span', { 'data-testid': 'kicks-value', _hidden: true, _text: '850' }),
+      el('span', { 'data-testid': 'kicks-value' }),
+      el('span', { id: 'current', 'data-testid': 'kicks-value', _text: '0' }),
+    ]),
+  ]);
+  eq(duplicateValue.bridge.stats().bits, '0', 'footer: visible zero wins over stale hidden and empty shop values');
+
+  duplicateValue.get('#current')._attrs._hidden = true;
+  eq(duplicateValue.bridge.stats().bits, '', 'footer: hidden shop amounts are never read from the whole button');
+  ok(duplicateValue.bridge.activate('bits'), 'footer: no visible amount is needed to open the shop');
+
+  const shopOnly = page('kick', el => [
+    el('button', { id: 'shop', type: 'button', 'data-testid': 'gift-shop-button' }),
+  ]);
+  ok(shopOnly.bridge.activate('bits'), 'footer: gift-shop-button is sufficient before the value and icon load');
+  eq(shopOnly.clicks, ['shop'], 'footer: pressing the unloaded button targets the real opener');
+  const migratingShop = page('kick', el => [
+    el('button', { id: 'older' }, [el('span', { 'data-testid': 'kicks-balance', _text: '22' })]),
+    el('button', { id: 'shop', type: 'button', 'data-testid': 'gift-shop-button' }, [
+      el('span', { 'data-testid': 'kicks-balance', _text: '0' }),
+    ]),
+  ]);
+  eq(migratingShop.bridge.stats().bits, '0', 'footer: use the labelled shop amount ahead of another readout');
+  ok(migratingShop.bridge.activate('bits'), 'footer: support a gift shop carrying the older balance tag');
+  eq(migratingShop.clicks, ['shop'], 'footer: another balance does not redirect the menu click');
+  const colorOnly = page('kick', el => [
+    el('button', { id: 'gift', _text: '0' }, [el('svg', { 'data-ds-icon': 'KicksColor' })]),
+  ]);
+  ok(colorOnly.bridge.activate('bits'), 'footer: the KicksColor fallback works without the test id');
+  eq(colorOnly.clicks, ['gift'], 'footer: KicksColor targets the button containing the icon');
+  const valueOnly = page('kick', el => [
+    el('button', { id: 'gift' }, [el('span', { 'data-testid': 'kicks-value', _text: '0' })]),
+  ]);
+  eq(valueOnly.bridge.stats().bits, '0', 'footer: kicks-value independently identifies a zero balance');
+  ok(valueOnly.bridge.activate('bits'), 'footer: a kicks-value span opens its enclosing menu trigger');
+  eq(valueOnly.clicks, ['gift'], 'footer: the nested amount itself is never the click target');
+
+  const buyOnly = page('kick', el => [
+    el('button', { id: 'send-message-button', 'data-testid': 'chat-settings-button' }, [
+      el('span', { 'data-testid': 'kicks-balance' }),
+    ]),
+    el('a', {}, [el('span', { 'data-testid': 'kicks-balance' })]),
+    el('button', { 'aria-label': 'Buy Kicks' }),
+    el('button', { 'aria-label': 'Get more Kicks' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { 'data-testid': 'get-kicks' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+  ]);
+  const blocked = buyOnly.bridge.stats();
+  ok(!blocked.hasSettings && !blocked.hasBits && !blocked.hasPoints,
+    'footer: malformed Send, purchase link and buy controls do not become shortcuts');
+  eq(buyOnly.bridge.activate('bits'), false, 'footer: unavailable gifts never fall back to Get Kicks');
+  eq(buyOnly.bridge.activate('settings'), false, 'footer: a mislabelled Send cannot become Settings');
+  eq(buyOnly.clicks, [], 'footer: no purchase or message action taken');
+
+  const disabled = page('kick', el => [
+    el('button', { id: 'gift', 'aria-disabled': 'true' }, [el('span', { 'data-testid': 'kicks-balance', _text: '0' })]),
+  ]);
+  eq(disabled.bridge.stats().bits, '0', 'footer: a disabled gift button still supplies the zero balance');
+  eq(disabled.bridge.stats().hasBits, false, 'footer: disabled Kicks cannot be opened');
+  eq(disabled.bridge.activate('bits'), false, 'footer: no action when the balance is read-only');
+
+  const splitKicks = page('kick', el => [
+    el('button', { 'data-testid': 'channel-points-button', _text: '25K' }),
+    el('button', { id: 'other-count', _text: '77' }),
+    el('button', { id: 'balance', 'aria-disabled': 'true', 'aria-label': 'Kicks balance' }, [
+      el('span', { 'data-testid': 'kicks-balance', _text: '0' }),
+      el('svg', { 'data-ds-icon': 'Kicks' }),
+    ]),
+    el('button', { id: 'purchase', 'data-testid': 'get-kicks', _text: 'Get KICKs' }),
+    el('button', { id: 'shortcut', 'aria-label': 'Send KICKs' }),
+  ]);
+  eq(splitKicks.bridge.stats().bits, '0', 'footer: a disabled readout supplies the amount for a separate opener');
+  ok(splitKicks.bridge.stats().hasBits, 'footer: a disabled zero does not mask the active Send KICKs button');
+  ok(splitKicks.bridge.activate('bits'), 'footer: open Send KICKs at zero');
+  splitKicks.get('#shortcut').disabled = true;
+  eq(splitKicks.bridge.activate('bits'), false, 'footer: do not force a disabled host action');
+  splitKicks.get('#shortcut').disabled = false;
+  splitKicks.get('span').textContent = '150';
+  eq(splitKicks.bridge.stats().bits, '150', 'footer: the amount can change independently of the button');
+  ok(splitKicks.bridge.activate('bits'), 'footer: recheck for the restored opener without a balance threshold');
+  eq(splitKicks.clicks, ['shortcut', 'shortcut'], 'footer: use only the enabled Send KICKs button');
+
+  const labelledKicks = page('kick', el => [
+    el('button', { id: 'submit', type: 'submit', _text: 'Send KICKs' }),
+    el('form', {}, [el('button', { id: 'implicit', _text: 'Send KICKs' })]),
+    el('div', { role: 'dialog' }, [el('button', { id: 'confirm', 'aria-label': 'Send KICKs' })]),
+    el('button', { id: 'buy', title: 'Buy KICKs', _text: 'Send KICKs' }),
+    el('div', { role: 'button', id: 'gift', _text: 'Send KICKs' }),
+  ]);
+  ok(labelledKicks.bridge.activate('bits'), 'footer: a labelled role button opens the menu without a balance');
+  eq(labelledKicks.clicks, ['gift'], 'footer: skip submit buttons, confirmations inside panels and purchases');
+
+  const noFallback = page('kick', el => [
+    el('button', { 'data-testid': 'channel-points-button', _text: '1K' }),
+    el('button', { id: 'count', _text: '7' }),
+    el('button', { 'aria-disabled': 'true', 'aria-label': 'Send KICKs' }),
+  ]);
+  eq(noFallback.bridge.activate('bits'), false, 'footer: a disabled menu with no amount rules out a numeric guess');
+  eq(noFallback.clicks, [], 'footer: no click on an unrelated count');
+
+  const openPanel = page('kick', el => [
+    el('div', { 'data-state': 'open' }, [el('button', { id: 'confirm', _text: 'Send KICKs' })]),
+    el('button', { id: 'opener', 'data-state': 'closed' }, [
+      el('svg', { 'data-ds-icon': 'Sparkle' }),
+      el('svg', { 'data-ds-icon': 'Kicks' }),
+    ]),
+  ]);
+  ok(openPanel.bridge.activate('bits'), 'footer: the Kicks icon may follow other icons');
+  eq(openPanel.clicks, ['opener'], 'footer: ignore a confirmation inside a panel identified only by its open state');
+
+  const lateKicks = page('kick', el => [
+    el('button', { id: 'inactive' }, [el('span', { 'data-testid': 'kicks-balance', _text: '0' })]),
+    el('div', { role: 'button', id: 'icon', _hidden: true }, [el('svg', { 'data-ds-icon': 'SendKicks' })]),
+  ]);
+  lateKicks.get('#inactive').disabled = true;
+  eq(lateKicks.bridge.stats().hasBits, false, 'footer: an initially hidden menu does not register');
+  lateKicks.get('#icon')._attrs._hidden = false;
+  ok(lateKicks.bridge.activate('bits'), 'footer: an icon that mounted after polling opens immediately');
+  eq(lateKicks.clicks, ['icon'], 'footer: only the newly available menu receives the click');
+
+  const readOnly = page('kick', el => [
+    el('button', { _hidden: true, _text: '850', title: 'Send Kick' }, [
+      el('span', { 'data-testid': 'kicks-balance', _hidden: true, _text: '850' }),
+      el('svg', { 'data-ds-icon': 'Kicks' }),
+    ]),
+    el('span', { 'aria-label': 'Kicks balance', _text: '42' }),
+    el('span', { 'data-testid': 'kicks-balance', _text: '99' }),
+    el('button', { 'data-testid': 'get-kicks', id: 'buy' }),
+  ]);
+  eq(readOnly.bridge.stats().bits, '42', 'footer: show the visible loose Kicks amount when there is no button');
+  eq(readOnly.bridge.activate('bits'), false, 'footer: a loose balance cannot become a gift or purchase button');
+  eq(readOnly.clicks, [], 'footer: no purchase clicks');
+
+  const separate = page('kick', el => [
+    el('span', { 'data-testid': 'kicks-balance', _text: '0' }),
+    el('button', { id: 'gift', title: 'Send Kick' }),
+  ]);
+  eq(separate.bridge.stats().bits, '0', 'footer: the balance may be separate from the menu button');
+  ok(separate.bridge.activate('bits'), 'footer: a separate gift button still opens Send Kick');
+  eq(separate.clicks, ['gift'], 'footer: only the gift control was pressed');
+
+  const beforeAmount = page('kick', el => [
+    el('button', { id: 'gift', 'aria-label': 'Kicks balance' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('span', { 'data-testid': 'kicks-balance', _text: '32' }),
+  ]);
+  eq(beforeAmount.bridge.stats().bits, '32', 'footer: a labelled icon before a separate readout keeps the amount');
+  ok(beforeAmount.bridge.activate('bits'), 'footer: the icon still opens Send Kick');
+  eq(beforeAmount.clicks, ['gift'], 'footer: a loose amount is never the target');
+
+  const iconValue = page('kick', el => [
+    el('button', { 'aria-disabled': 'true', _text: '125' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { id: 'gift', 'aria-label': 'Send KICKs' }),
+  ]);
+  eq(iconValue.bridge.stats().bits, '125', 'footer: a disabled icon-only balance still supplies a nonzero amount');
+  ok(iconValue.bridge.activate('bits'), 'footer: the standalone opener works beside an icon-only amount');
+  eq(iconValue.clicks, ['gift'], 'footer: only the separate menu opener is activated');
+
+  const giftOnly = page('kick', el => [
+    el('button', { id: 'gift', _text: '24' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+  ]);
+  ok(giftOnly.bridge.stats().hasBits && !giftOnly.bridge.stats().hasPoints,
+    'footer: the Kicks icon works without creating a duplicate points shortcut');
+  eq(giftOnly.bridge.activate('points'), false, 'footer: unavailable points cannot fall back to Send Kick');
+  const numeric = page('kick', el => [
+    el('button', { 'data-testid': 'channel-points-button', 'aria-label': 'Points and Kicks', _text: '1.3K' }),
+    el('button', { id: 'gift', _text: '27' }),
+    el('button', { id: 'settings', 'aria-label': 'Chat settings' }),
+  ]);
+  eq(numeric.bridge.stats().bits, '27', 'footer: separate numeric gift control survives a renamed icon');
+  ok(numeric.bridge.activate('settings'), 'footer: Kick accessible name fallback');
+  ok(numeric.bridge.activate('bits'), 'footer: Kick numeric balance opens the gift menu');
+  eq(numeric.clicks, ['settings', 'gift'], 'footer: Kick controls are distinct');
+
+  const alternatives = page('kick', el => [
+    el('button', { title: 'Get Kicks' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { 'aria-label': 'Send Kicks' }, [el('span', { 'data-testid': 'get-kicks' })]),
+    el('button', { title: 'Gift subscriptions with Kicks' }, [el('svg', { 'data-ds-icon': 'Gift' })]),
+    el('button', { id: 'gift', title: 'Send Kick', _text: '50' }),
+  ]);
+  ok(alternatives.bridge.activate('bits'), 'footer: the labelled gift button survives earlier decoys');
+  eq(alternatives.clicks, ['gift'], 'footer: the labelled shortcut opens the actual Send Kick control');
+
+  const icons = page('kick', el => [
+    el('svg', { 'data-ds-icon': '' }),
+    el('svg', { 'data-ds-icon': 'Kicks' }),
+    el('button', { id: 'send-message-button' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { 'aria-label': 'Get Kicks' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { title: 'Gift a sub' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+    el('button', { id: 'gift' }, [el('svg', { 'data-ds-icon': 'Kicks' })]),
+  ]);
+  ok(icons.bridge.activate('bits'), 'footer: keep looking when an earlier icon is for purchases');
+  eq(icons.clicks, ['gift'], 'footer: skip unclickable icons, subscriptions, purchases and Send');
+
+  const unrelated = page('kick', el => [
+    el('button', { 'data-testid': 'channel-points-button', _text: '12K' }),
+    el('button', { _text: '7', title: 'Gifts' }),
+    el('button', { _text: '8', 'aria-label': 'Subscriptions' }),
+    el('button', { _text: '5' }, [el('svg', { 'data-ds-icon': 'Gift' })]),
+  ]);
+  ok(!unrelated.bridge.stats().hasBits, 'footer: other numbered gift controls are not Kicks');
+  eq(unrelated.bridge.activate('bits'), false, 'footer: the generic gift icon cannot be activated');
+  eq(unrelated.clicks, [], 'footer: no gift-sub clicks');
 };
 
 suites.native = function () {
@@ -8343,6 +8872,9 @@ suites.native = function () {
   eq(read({ text: '12,480' }), '12,480', 'native: a plain balance is taken as it is');
   eq(read({ text: '12.4K' }), '12.4K', 'native: an abbreviated balance survives');
   eq(read({ text: ' 350 ' }), '350', 'native: surrounding whitespace is dropped');
+  eq(read({ text: '24 Kicks' }), '24', 'native: Kicks is a unit, not a thousands suffix');
+  eq(read({ text: '', attrs: { 'aria-label': '62 Bits' } }), '62', 'native: Bits does not mean billions');
+  eq(read({ text: '17.3 K points' }), '17.3K', 'native: keep a standalone scale suffix');
   eq(read({ text: 'Kicks 350' }), '350', 'native: a number inside a label is found');
   eq(read({ text: '', attrs: { 'aria-label': 'Channel Points Balance: 1,234' } }), '1,234',
     'native: the accessible name is read when the node has no text of its own');
@@ -8368,6 +8900,7 @@ suites.native = function () {
       : null;
     const body = el({ rect: [262, 401] });
     const site = {
+      id: 'twitch',
       messageList: () => container,
       nativeChatBody: () => body,
       nativeControls: () => ({
@@ -8381,8 +8914,8 @@ suites.native = function () {
   const withClaim = controlPage();
   const cb = bridgeFor(page(content), withClaim.site).bridge;
   eq(cb.stats(), { points: '4,201', bits: '350', hasPoints: true, hasBits: true,
-    canClaim: true, claimNamed: true, hasIdentity: false, hasDrops: false, hasGifs: false,
-    hasMenu: true },
+    canClaim: true, claimNamed: true, hasIdentity: false, hasSettings: false, hasCheer: true,
+    identityIcon: '', pointsIcon: '', hasDrops: false, hasGifs: false, hasMenu: true },
     'native: both balances and a waiting bonus are reported');
 
   ok(cb.activate('points'), 'native: the rewards control is there to click');
@@ -8391,7 +8924,9 @@ suites.native = function () {
   // A bare click() is why its Kicks button did nothing at all.
   eq(withClaim.open.events, ['pointerdown', 'mousedown', 'pointerup', 'mouseup'],
     'native: a control is pressed the way a mouse presses it, not just clicked');
-  ok(cb.activate('bits'), 'native: the cheer control is there to click');
+  ok(cb.activate('bits'), 'native: the Bits balance opens Power-ups & Rewards');
+  eq(withClaim.open.clicks, 2, 'native: the two amounts use the same control');
+  ok(cb.activate('cheer'), 'native: the separate cheer control is there to click');
   eq(withClaim.cheer.clicks, 1, 'native: and that click goes to the cheer button');
   ok(cb.activate('claim'), 'native: the bonus is there to claim');
 
@@ -8459,8 +8994,10 @@ suites.native = function () {
   eq(noClaim.chest.clicks, 0, 'native: a control that is not on screen is never clicked');
 
   const bare = bridgeFor(page(content), { messageList: () => container }).bridge;
-  eq(bare.stats(), { points: '', bits: '', hasPoints: false, hasBits: false,
-    canClaim: false, claimNamed: false, hasMenu: false, hasGifs: false, hasDrops: false },
+  const empty = { points: '', bits: '', hasPoints: false, hasBits: false, canClaim: false,
+    claimNamed: false, hasIdentity: false, hasSettings: false, hasCheer: false, identityIcon: '',
+    pointsIcon: '', hasDrops: false, hasGifs: false, hasMenu: false };
+  eq(bare.stats(), empty,
     'native: a site with no controls of its own reports nothing');
   ok(!bare.activate('points'), 'native: and offers nothing to click');
 
@@ -8469,19 +9006,19 @@ suites.native = function () {
     messageList: () => container,
     nativeControls: () => { throw new Error('selectors moved'); },
   }).bridge;
-  eq(angry.stats(), { points: '', bits: '', hasPoints: false, hasBits: false,
-    canClaim: false, claimNamed: false, hasMenu: false, hasGifs: false, hasDrops: false },
+  eq(angry.stats(), empty,
     'native: a throwing adapter reads as no controls');
 
-  // Kick's Kicks button is labelled "Get KICKs" and shows no balance. A control
+  // A gift button may say "Send Kicks" without showing a balance. A control
   // with nothing to count is still a control, and reporting the two separately
   // is what keeps it on the row.
   {
-    const wordy = el({ rect: [620, 32], text: 'Get KICKs' });
+    const wordy = el({ rect: [620, 32], text: 'Send Kicks' });
     const numeric = el({ rect: [620, 32], text: '4.6K' });
     const rig = bridgeFor(page(content, []), {
       messageList: () => container,
-      nativeControls: () => ({ pointsValue: numeric, bitsValue: wordy, openBalances: numeric, cheer: wordy, claim: null }),
+      id: 'kick',
+      nativeControls: () => ({ pointsValue: numeric, bitsValue: wordy, openBalances: numeric, sendKick: wordy, claim: null }),
     }).bridge;
     const st = rig.stats();
     eq(st.points, '4.6K', 'native: a control showing a balance reports it');
@@ -12429,6 +12966,10 @@ suites.emoterace = function () {
     {
       const w = bootWorker({ fetchImpl: providers });
       try {
+        let current;
+        const loader = w.sandbox.FCM.emoteLoader;
+        const native = loader.twitchNative;
+        loader.twitchNative = options => { current = options.current; return native(options); };
         w.connect();
         w.send({ cmd: 'hello', site: 'twitch', channel: 'alpha', hints: [] });
         await wait(60);
@@ -12448,6 +12989,9 @@ suites.emoterace = function () {
         await wait(400);
         ok(namesSent(w).includes('TheChannelEmote'),
           'emoterace: and are fetched as soon as the id turns up');
+        ok(current?.(), 'emoterace: the native loader receives this join’s session guard');
+        w.send({ cmd: 'leave', platform: 'twitch' });
+        eq(current?.(), false, 'emoterace: the loader guard expires when the channel is left');
       } finally { w.teardown(); }
     }
 
@@ -13980,9 +14524,7 @@ suites.claim = function () {
 
   // ── A guessed control is reported, but marked as a guess ──
   //
-  // Twitch's adapter falls back to "whichever other button the points summary
-  // has grown". That is a fair thing to offer somebody and not a fair thing to
-  // press for them, so the two cases have to be told apart.
+  // An unlabelled bonus icon offers a manual control but is never auto-claimed.
   {
     const claim = el({ w: 90, h: 26 });
     const bridge = bridgeFor({ claim, claimNamed: false });
@@ -15272,8 +15814,7 @@ suites.drops = function () {
       'drops: and it is the crate, by the name Twitch actually gives it');
   }
 
-  // The whole reason this control takes named matches only, with none of the
-  // "whichever button is spare" fallback the points summary gets. Cheer, the
+  // Only named matches are allowed here. Cheer, the
   // emote picker, the settings gear and Send all sit in this same container, and
   // a drops chip that pressed one of them would be worse than no chip at all —
   // Send most of all, which would put whatever the viewer had half-typed into

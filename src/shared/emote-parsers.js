@@ -14,6 +14,10 @@
     }).filter(Boolean);
   };
 
+  // Keep same-name candidates local to this response until the subscription
+  // check resolves. Never serialize extra personal records into a shared cache.
+  const kickDuplicates = new WeakMap();
+
   // Kick returns an array of emote sets. Signed out that is the channel's own
   // set, "Global" and "Emoji"; signed in it also carries "Collectibles" — the
   // emotes this account has collected — and a set for every other channel this
@@ -35,7 +39,8 @@
     // this viewer sees another.
     const SHARED = 2;
     const PERSONAL = 1;
-    const ranks = {};
+    const ranks = Object.create(null);
+    const duplicates = new Map();
 
     /**
      * What a set is, as the picker needs to hear it.
@@ -97,7 +102,6 @@
       if (id === undefined || id === null || !name) return;
       if (!/^\d+$/.test(String(id))) return;
       const key = String(name);
-      if (key in ranks && label.rank < ranks[key]) return;
       const record = {
         url: `https://files.kick.com/emotes/${id}/fullsize`,
         source: label.source,
@@ -108,6 +112,11 @@
       if (label.channel) record.channel = true;
       if (label.owner) record.owner = label.owner;
       if (label.collectible) record.collectible = true;
+      if (key in ranks) {
+        if (!duplicates.has(key)) duplicates.set(key, [{ rank: ranks[key], record: store[key] }]);
+        duplicates.get(key).push({ rank: label.rank, record });
+        if (label.rank < ranks[key]) return;
+      }
       ranks[key] = label.rank;
       store[key] = record;
     };
@@ -124,6 +133,7 @@
       });
     });
 
+    if (duplicates.size) kickDuplicates.set(store, duplicates);
     return store;
   };
 
@@ -132,8 +142,18 @@
   // response. A moderator flag grants no subscription entitlement.
   FCM.applyKickEmoteAccess = function (store, standing) {
     const subscribed = standing?.is_subscribed === true || standing?.is_broadcaster === true;
+    const available = emote => !emote.subscribersOnly || !emote.channel || subscribed;
+    for (const [name, choices] of kickDuplicates.get(store) || []) {
+      // Apply the usual shared/personal and last-listed priority among usable
+      // options. If all are locked, keep the original for reading chat.
+      let best;
+      for (const choice of choices) {
+        if (available(choice.record) && (!best || choice.rank >= best.rank)) best = choice;
+      }
+      if (best) store[name] = best.record;
+    }
     Object.values(store).forEach((emote) => {
-      emote.selectable = !emote.subscribersOnly || !emote.channel || subscribed;
+      emote.selectable = available(emote);
     });
     return store;
   };
@@ -165,7 +185,10 @@
     const native = store || {};
     return String(text == null ? '' : text).split(/(\s+)/).map((word) => {
       if (!Object.prototype.hasOwnProperty.call(native, word)) return word;
-      const id = FCM.kickEmoteId(native[word]);
+      // A read-only native picture can share a name with a usable provider.
+      const emote = native[word];
+      if (emote?.learned || emote?.selectable === false) return word;
+      const id = FCM.kickEmoteId(emote);
       return id ? `[emote:${id}:${word}]` : word;
     }).join('');
   };

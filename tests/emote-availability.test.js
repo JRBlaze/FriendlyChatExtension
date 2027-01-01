@@ -16,8 +16,8 @@ function fixture() {
   return context.FCM;
 }
 
-function composerFixture() {
-  const F = fixture(), nodes = [];
+function composerFixture(withGifs = false, host = {}) {
+  const F = fixture(), nodes = [], timers = [];
   function element() {
     const classes = new Set(['fcm-hidden']), events = {}, queries = new Map();
     const node = { style: {}, children: [], value: '', selectionStart: 0, selectionEnd: 0, clientHeight: 500,
@@ -26,19 +26,23 @@ function composerFixture() {
       setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
       appendChild(child) { this.children.push(child); },
       querySelector(selector) { if (!queries.has(selector)) queries.set(selector, element()); return queries.get(selector); },
-      insertAdjacentHTML(_position, html) { this.innerHTML = (this.innerHTML || '') + html; this.lastElementChild = element(); },
-      fire(type, target = node) { events[type]?.({ target, preventDefault() {}, stopPropagation() {} }); },
+      insertAdjacentHTML(_position, html) { this.innerHTML = (this.innerHTML || '') + html; this.lastElementChild = element();
+        this.lastElementChild.previousElementSibling = { textContent: html.replace(/<[^>]*>/g, '') }; },
+      fire(type, target = node, key) { events[type]?.({ target, key, preventDefault() {}, stopPropagation() {} }); },
     };
     nodes.push(node); return node;
   }
   const document = { createElement: element, addEventListener() {} };
-  const sandbox = vm.createContext({ FCM: F, document, window: {}, console, setTimeout: () => 1, clearTimeout() {} });
+  const sandbox = vm.createContext({ FCM: F, document, window: {}, console, setTimeout: fn => timers.push(fn),
+    clearTimeout(id) { if (id) timers[id - 1] = null; } });
   sandbox.self = sandbox;
   const file = path.join(ROOT, 'src/content/compose.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file });
   const panel = element(), inputEl = element(), feedEl = element();
-  const api = F.createCompose({ panel, inputEl, feedEl, toast() {} });
-  return { F, api, panel, inputEl, popup: panel.children[0] };
+  const gifBtn = withGifs ? element() : null;
+  const messages = [];
+  const api = F.createCompose({ ...host, panel, inputEl, feedEl, gifBtn, toast: text => messages.push(text) });
+  return { F, api, panel, inputEl, popup: panel.children[0], gifBtn, messages, timers };
 }
 
 async function pageFixture(options = {}) {
@@ -78,6 +82,18 @@ async function pageFixture(options = {}) {
 
 async function run() {
   require('./emote-availability-coverage').selfTest();
+  require('./kick-native-catalog.test').run();
+  await require('./kick-emote-fallback.test').run();
+  let openings = 0;
+  const lateGroup = composerFixture(false, { hostPlatform: 'kick', beforeEmotePicker() {
+    openings++;
+    lateGroup.F.setEmotes('kick', 'native', { Extra: { url: 'late', owner: 'Different' } });
+  } });
+  lateGroup.api.toggleEmotePicker();
+  assert.ok(lateGroup.api.isPopupOpen(), 'late channel sets are read before deciding whether the list is empty');
+  assert.equal(openings, 1);
+  lateGroup.api.toggleEmotePicker();
+  assert.equal(openings, 1, 'closing does not rescan the menu');
   const F = fixture();
   F.setEmotes('twitch', 'native', { Expired: { url: 'old', selectable: true }, Kept: { url: 'kept', selectable: true } }, true);
   F.view.settings.favouriteEmotes = ['Expired', 'Kept'];
@@ -100,7 +116,150 @@ async function run() {
   F.setEmotes('unknown', 'native', {}, true);
   F.setEmotes('twitch', 'native', null, true);
 
+  for (const hostPlatform of ['twitch', 'kick']) {
+    const view = composerFixture(false, { hostPlatform, hostChannel: 'room' });
+    const { F: catalog, api, popup } = view;
+    catalog.view.settings.favouriteEmotes = ['Locked', 'Star', 'Seen'];
+    catalog.setEmotes('twitch', 'native', {
+      Star: { url: 'star', source: 'Twitch Global' },
+      Shared: { url: 'first', source: 'Twitch Global' },
+      Unlock: { url: 'hype', source: 'Twitch Hype Train' },
+      Zulu: { url: 'z', source: 'Twitch Follow', owner: 'Zulu' },
+      Locked: { url: 'private', source: 'Twitch Sub', selectable: false },
+    });
+    catalog.setEmotes('kick', 'native', {
+      Shared: { url: 'second', source: 'Kick Channel', owner: 'Room', channel: true },
+      Collect: { url: 'collect', source: 'Kick Collectibles', collectible: true },
+      First: { url: 'first', source: 'Kick Channel', owner: 'alpha' },
+      Seen: { url: 'chat', learned: true },
+    });
+    catalog.setEmotes(hostPlatform, 'native', {
+      Here: { url: 'this', owner: 'Room', channel: true },
+    });
+    catalog.setEmotes(hostPlatform, 'thirdparty', {
+      Face: { url: 'face', source: 'FFZ Global' },
+      Seven: { url: 'seven', source: '7TV', owner: 'Room', channel: true },
+      Better: { url: 'better', source: 'BTTV' },
+      SevenGlobal: { url: 'global', source: '7TV Global' },
+    });
+    const shared = catalog.allEmoteEntries().find(item => item.name === 'Shared');
+    assert.equal(shared.owner, '', 'a different platform cannot reassign a global to its channel');
+    assert.equal(shared.channel, false);
+    const index = catalog.allEmoteEntries(hostPlatform);
+    assert.equal(catalog.allEmoteEntries(hostPlatform), index, 'the same host and version reuse the index');
+    assert.deepEqual(Array.from(index.filter(item => item.name === 'Shared'), item => item.platform), [hostPlatform]);
+    assert.equal(catalog.allEmoteEntries().find(item => item.name === 'Shared').url, 'first',
+      'the default order survives switching hosts at the same version');
+    const headings = () => Array.from(popup.querySelector('.fcm-ac-results').innerHTML
+      .matchAll(/class="fcm-ac-header">(.+?)<\/div>/g), match => match[1]);
+    api.toggleEmotePicker();
+    const room = 'Room <em>· this channel</em>';
+    const first = ['★ Favourites (1)', room + (hostPlatform === 'kick' ? ' (2)' : ' (1)')];
+    const owners = ['alpha (1)', 'Zulu (1)'];
+    const expected = hostPlatform === 'kick'
+      ? [...first, 'Collectible Emotes (1)', ...owners, 'Twitch Hype Train (1)']
+      : [...first, ...owners, 'Unlocked Emotes (2)', 'Global Emotes (1)'];
+    expected.push('7TV (2)', 'BetterTTV (1)', 'FrankerFaceZ (1)');
+    assert.deepEqual(headings(), expected, hostPlatform + ' shows all provider groups, omits locked and learned favourites');
+    const jump = popup.querySelector('.fcm-ac-jump');
+    assert.equal(jump.hidden, false, 'multiple sections have a jump menu');
+    assert.equal(jump.children.at(-1).textContent, 'FrankerFaceZ (1)');
+    assert.equal(jump.disabled, false, 'the menu becomes available after filling');
+    jump.selectedIndex = 2;
+    jump.fire('blur');
+    assert.equal(jump.selectedIndex, 0, 'leaving the jump menu restores the placeholder');
+    popup.scrollTop = 300;
+    api.closeAll();
+    api.toggleEmotePicker();
+    assert.equal(popup.scrollTop, 0, 'the picker reopens at the first group');
+    const query = popup.querySelector('.fcm-ac-input');
+    query.value = 'Here';
+    query.fire('input');
+    view.timers.at(-1)();
+    api.refreshEmotes();
+    assert.deepEqual(headings(), [room + ' (1)'], 'the open picker keeps the query and current-channel marker');
+    assert.equal(jump.hidden, true, 'one section needs no jump menu');
+    query.value = '';
+    query.fire('input');
+    assert.equal(jump.hidden, false, 'clearing the query restores navigation');
+    assert.deepEqual(headings(), expected, 'clearing search restores all sections immediately');
+    query.value = 'absent';
+    query.fire('input');
+    query.fire('keydown', query, 'Escape');
+    api.toggleEmotePicker();
+    view.timers.at(-1)?.();
+    assert.deepEqual(headings(), expected, 'a stale filter cannot hide channels after reopening');
+    const lookup = popup.querySelector.bind(popup);
+    popup.querySelector = selector => selector === '.fcm-ac-results' ? null : lookup(selector);
+    assert.doesNotThrow(() => api.refreshEmotes(), 'a refresh tolerates a detached results pane');
+    popup.querySelector = lookup;
+    query.value = 'other';
+    query.fire('input');
+    view.inputEl.value = ':He';
+    view.inputEl.selectionStart = 3;
+    api.updateAutocomplete();
+    assert.equal(view.timers.at(-1), null, 'switching to typed suggestions cancels the picker search');
+  }
+
+  const linked = composerFixture(false, { hostPlatform: 'kick' });
+  linked.F.setEmotes('twitch', 'thirdparty', { Wave: { url: 'linked', source: '7TV' } });
+  linked.F.setEmotes('kick', 'native', { Wave: { url: 'personal', owner: 'Alpha' } }, true);
+  const pickFirst = () => linked.popup.fire('mousedown', {
+    closest: selector => selector === '[data-index]' ? { dataset: { index: '0' } } : null,
+  });
+  linked.api.toggleEmotePicker();
+  const results = linked.popup.querySelector('.fcm-ac-results');
+  assert.match(results.innerHTML, /Alpha \(1\)/, 'a linked provider cannot hide a Kick channel');
+  linked.F.setEmotes('kick', 'native', { Wave: { url: 'renewed', owner: 'Bravo' } }, true);
+  linked.api.refreshEmotes();
+  assert.match(results.innerHTML, /Bravo \(1\)/, 'refresh uses the new host owner');
+  assert.match(results.lastElementChild.innerHTML, /src="renewed"/, 'refresh uses the new host image');
+  pickFirst();
+  assert.equal(linked.inputEl.value, 'Wave ', 'the host selection passes stale-image validation');
+  linked.inputEl.value = ':Wa';
+  linked.inputEl.selectionStart = 3;
+  linked.api.updateAutocomplete();
+  assert.match(linked.popup.innerHTML, /src="renewed"/, 'typed suggestions use the host record too');
+  linked.F.setEmotes('kick', 'native', {}, true);
+  pickFirst();
+  assert.equal(linked.inputEl.value, ':Wa', 'an available linked code cannot validate a revoked host image');
+  linked.api.updateAutocomplete();
+  assert.match(linked.popup.innerHTML, /src="linked"/, 'a locked host record falls back to the usable linked code');
+
+  const sparse = fixture();
+  sparse.setEmotes('twitch', 'native', { Wave: { url: 'twitch' } });
+  delete sparse.view.emotes.kick;
+  delete sparse.view.emotes.twitch.thirdparty;
+  assert.deepEqual(Array.from(sparse.allEmoteEntries('kick'), item => item.url), ['twitch'],
+    'missing host and provider stores leave the available linked names accessible');
+
+  const gifs = composerFixture(true);
+  gifs.api.toggleEmotePicker();
+  assert.equal(gifs.api.isPopupOpen(), false, 'a hidden GIF entry does not open an empty picker');
+  assert.match(gifs.messages[0], /No emotes loaded/);
+  gifs.gifBtn.classList.remove('fcm-hidden');
+  gifs.api.toggleEmotePicker();
+  assert.ok(gifs.api.isPopupOpen(), 'GIFs stay accessible while emotes are loading');
+  assert.equal(gifs.popup.querySelector('.fcm-ac-search').children[0], gifs.gifBtn);
+  assert.match(gifs.popup.querySelector('.fcm-ac-results').innerHTML, /No emotes loaded/);
+  gifs.api.toggleEmotePicker();
+  assert.equal(gifs.api.isPopupOpen(), false);
+  gifs.F.setEmotes('kick', 'native', { Wave: { url: 'wave', selectable: true } });
+  gifs.api.toggleEmotePicker();
+  assert.equal(gifs.popup.querySelector('.fcm-ac-search').children.at(-1), gifs.gifBtn, 'reuses the wired button');
+  const search = gifs.popup.querySelector('.fcm-ac-input');
+  search.value = 'absent';
+  search.fire('input');
+  gifs.timers.at(-1)();
+  assert.match(gifs.popup.querySelector('.fcm-ac-results').innerHTML, /No emotes match "absent"/);
+  search.fire('keydown', search, 'a');
+  assert.ok(gifs.api.isPopupOpen());
+  search.fire('keydown', search, 'Escape');
+  assert.equal(gifs.api.isPopupOpen(), false, 'the shared picker still closes with Escape');
+
   const compose = composerFixture();
+  compose.api.toggleEmotePicker();
+  assert.equal(compose.api.isPopupOpen(), false);
   compose.api.refreshEmotes();
   compose.F.setEmotes('twitch', 'native', { Paid: { url: 'paid', selectable: true } }, true);
   compose.api.toggleEmotePicker();
@@ -114,7 +273,7 @@ async function run() {
   compose.api.refreshEmotes();
   compose.F.setEmotes('twitch', 'native', {}, true);
   compose.api.refreshEmotes();
-  assert.match(compose.popup.querySelector('.fcm-ac-results').innerHTML, /No emotes match/);
+  assert.match(compose.popup.querySelector('.fcm-ac-results').innerHTML, /No emotes loaded/);
   compose.api.closeAll();
   compose.F.setEmotes('twitch', 'native', { Paid: { url: 'paid', selectable: true } }, true);
   compose.inputEl.value = ':Pa'; compose.inputEl.selectionStart = 3;
@@ -166,6 +325,75 @@ async function run() {
   F.applyKickEmoteAccess(kick, { is_moderator: true });
   assert.equal(kick.Paid.selectable, false, 'moderation does not grant paid emotes');
 
+  const room = { id: 1, slug: 'host', emotes: [
+    { id: 100, name: 'Wave', subscribers_only: true },
+    { id: 101, name: 'OnlyLocked', subscribers_only: true },
+  ] };
+  const away = { id: 2, slug: 'other', emotes: [{ id: 200, name: 'Wave', subscribers_only: true }] };
+  const bonus = { id: 'Collectibles', emotes: [{ id: 300, name: 'Wave' }] };
+  for (const sets of [[room, away], [away, room], [bonus, room, away]]) {
+    const list = F.parseKickEmotePayload(sets, 'host');
+    F.applyKickEmoteAccess(list, null);
+    assert.equal(list.Wave.selectable, true, 'a locked channel emote cannot hide an accessible name');
+    assert.equal(list.Wave.owner, 'other');
+    assert.equal(F.toKickMessage('Wave', list), '[emote:200:Wave]', 'the usable ID wins in both catalog orders');
+    assert.equal(F.isSharedKickEmote(list.Wave), false, 'no personal alternative in the public cache');
+    assert.equal(list.OnlyLocked.selectable, false);
+    F.applyKickEmoteAccess(list, { is_subscribed: true });
+    assert.equal(F.kickEmoteId(list.Wave), '100', 'a usable host emote still has priority');
+  }
+  const lockedOnly = F.parseKickEmotePayload([room, room], 'host');
+  F.applyKickEmoteAccess(lockedOnly, null);
+  assert.equal(lockedOnly.Wave.selectable, false, 'duplicate locked records grant no access');
+  const free = { id: 'Global', emotes: [{ id: 400, name: 'Wave' }] };
+  const ranked = F.parseKickEmotePayload([free, away, room], 'host');
+  F.applyKickEmoteAccess(ranked, null);
+  assert.equal(F.kickEmoteId(ranked.Wave), '400', 'an available shared emote outranks personal alternatives');
+
+  for (const unavailable of [{ selectable: false }, { learned: true }]) {
+    const catalog = fixture();
+    const url = 'https://files.kick.com/emotes/777/fullsize';
+    catalog.setEmotes('twitch', 'thirdparty', { Shared: { url: 'twitch' }, Cross: { url: 'linked' } });
+    catalog.setEmotes('kick', 'native', {
+      Shared: { url, selectable: true },
+      Cross: { url, ...unavailable },
+      Local: { url, ...unavailable },
+      Old: { url, ...unavailable },
+    });
+    catalog.setEmotes('kick', 'thirdparty', { Local: { url: 'provider' } });
+    assert.equal(catalog.findEmote('Shared').url, 'twitch', 'no host retains the default preview order');
+    catalog.currentSite = () => ({ id: 'kick' });
+    assert.equal(catalog.findEmote('Shared').url, url, 'a Kick draft previews the eligible Kick image');
+    assert.equal(catalog.findEmote('Local').url, 'provider', 'an unavailable native image cannot hide a provider');
+    assert.equal(catalog.findEmote('Cross').url, 'linked', 'the only usable linked image wins');
+    assert.equal(catalog.findEmote('Old').url, url, 'the only known picture is still available for reading');
+    assert.equal(catalog.emoteOnlyPlatform('Shared'), null, 'shared names can still go to both chats');
+    assert.equal(catalog.emoteOnlyPlatform('Cross'), 'twitch', 'an unavailable Kick entry cannot widen the routing');
+    assert.equal(catalog.emoteOnlyPlatform('Local'), 'kick', 'a usable Kick provider still determines the destination');
+    assert.equal(catalog.emoteOnlyPlatform('Old'), null, 'a read-only record does not restrict ordinary text');
+    assert.equal(catalog.toKickMessage('Shared Local Cross Old', catalog.view.emotes.kick.native),
+      '[emote:777:Shared] Local Cross Old', 'only the usable native entry becomes a Kick token');
+    assert.ok(catalog.renderMessageBody('kick', '[emote:777:Local]').html.includes(url),
+      'history still draws the native image identified by its token');
+    catalog.currentSite = () => ({ id: 'twitch' });
+    assert.equal(catalog.findEmote('Shared').url, 'twitch', 'the same draft on Twitch prefers Twitch');
+  }
+
+  for (const platform of ['kick', 'twitch']) {
+    const catalog = fixture();
+    const old = { url: 'old', owner: 'Host', channel: true, selectable: false };
+    const active = { url: 'new', owner: 'Another', selectable: true };
+    catalog.setEmotes(platform, 'native', { Wave: old }, true);
+    assert.ok(catalog.setEmotes(platform, 'native', { Wave: active }, true));
+    assert.equal(catalog.findEmote('Wave').url, 'new', 'a fresh native ID replaces a locked cached picture');
+    const chosen = catalog.allEmoteEntries()[0];
+    assert.equal(chosen.owner, 'Another');
+    assert.equal(chosen.channel, false, 'a different ID does not inherit the old room marker');
+    assert.equal(catalog.setEmotes(platform, 'native', { Wave: active }, true), false);
+    assert.ok(catalog.setEmotes(platform, 'native', { Wave: { url: 'next', selectable: true } }, true));
+    assert.equal(catalog.allEmoteEntries()[0].url, 'next', 'a new eligible ID refreshes an open picker');
+  }
+
   const recent = require('./recent-emotes.test').fixture();
   await recent.api.ready;
   await recent.api.record('Kappa KEKW', ['twitch', 'kick']);
@@ -181,14 +409,57 @@ async function run() {
   for (const browser of ['chrome', 'firefox']) {
     let refreshes = 0;
     const args = [];
-    const ui = require('./youtube-sending-ui.test').fixture({ browser, onEmotes: (...values) => args.push(values),
-      refreshEmotes: () => { refreshes++; } });
-    ui.api.setEmotes('twitch', 'native', {}, true);
+    const catalog = fixture();
+    const ui = require('./youtube-sending-ui.test').fixture({ browser, refreshEmotes: () => { refreshes++; } });
+    // Use the real merge logic with a mounted overlay and count picker redraws.
+    ui.FCM.setEmotes = (...values) => {
+      args.push(values);
+      return catalog.setEmotes(...values);
+    };
+    ui.FCM.resetPlatformView = catalog.resetPlatformView;
+    const global = { url: 'global', source: 'Twitch Global' };
+    const twitch = () => ui.api.setEmotes('twitch', 'native', { Wave: { ...global } }, true);
+    twitch();
     await ui.api.mount();
-    ui.api.setEmotes('twitch', 'native', {}, true);
+    twitch();
     ui.api.setEmotes('kick', 'native', {});
     assert.deepEqual(args.map(values => values[3]), [true, true, false], 'overlay forwards fresh snapshots');
-    assert.equal(refreshes, 2, 'mounted picker refreshes on new access');
+    const cached = catalog.allEmoteEntries();
+    const version = catalog.view.emoteVersion;
+    for (let i = 0; i < 5; i++) {
+      ui.api.setEmotes('kick', 'native', {
+        Seen: { url: 'chat', source: 'Kick Channel', learned: true },
+        ['Seen' + i]: { url: 'chat' + i, learned: true },
+      });
+      ui.api.chat({ platform: 'kick', author: 'Viewer', text: 'Seen' + i });
+      ui.api.chat({ platform: 'twitch', author: 'Viewer', text: 'Wave' });
+      twitch();
+    }
+    assert.equal(catalog.findEmote('Seen4').url, 'chat4', 'chat still learns images for reading');
+    assert.equal(catalog.view.emoteVersion, version, 'reading chat does not invalidate the selection cache');
+    assert.equal(catalog.allEmoteEntries(), cached, 'autocomplete reuses its index during a chat burst');
+    assert.equal(refreshes, 0, 'messages, duplicates and empty merges never redraw the open picker');
+
+    const locked = { url: 'locked', selectable: false };
+    ui.api.setEmotes('kick', 'native', { Seen: { ...locked }, Locked: { ...locked } }, true);
+    ui.api.setEmotes('kick', 'native', { Locked: { ...locked, owner: 'Room', channel: true } });
+    assert.equal(refreshes, 0, 'unavailable images and their metadata do not redraw the picker');
+    const unlock = { url: 'verified', source: 'Kick Collectibles', collectible: true, selectable: true };
+    ui.api.setEmotes('kick', 'native', { Seen4: { ...unlock }, Locked: { ...locked, selectable: true } }, true);
+    assert.equal(refreshes, 1, 'one redraw for a real promotion and an unlock in the same snapshot');
+    assert.equal(catalog.allEmoteEntries().find(item => item.name === 'Seen4').url, 'verified');
+    ui.api.setEmotes('kick', 'native', { Seen4: { url: 'chat', learned: true, owner: 'Guess', channel: true } });
+    ui.api.setEmotes('twitch', 'native', { Wave: { ...global, selectable: true } });
+    assert.equal(refreshes, 1, 'guesses and equivalent eligibility leave the menu alone');
+    ui.api.setEmotes('twitch', 'native', { Wave: { ...global, owner: 'Room', channel: true } });
+    assert.equal(refreshes, 2, 'legitimate ownership and section changes redraw once');
+    ui.api.setEmotes('kick', 'native', {}, true);
+    ui.api.setEmotes('kick', 'native', {}, true);
+    assert.equal(refreshes, 3, 'a revocation takes effect immediately and only once');
+    ui.api.setStatus('twitch', 'connected', 'example');
+    ui.api.setStatus('twitch', 'idle', '');
+    assert.equal(refreshes, 4, 'leaving removes the departed channel from an open picker');
+    assert.equal(catalog.allEmoteEntries().length, 0);
     ui.api.destroy();
   }
 
@@ -231,6 +502,24 @@ async function run() {
         sink.emoteSets();
         if (session.conns.twitch.emoteSets.length) throw Error('empty IRC set snapshot ignored');
       })()`, w.sandbox);
+      await vm.runInContext(`(async () => {
+        const session = createSession(101, { postMessage() {} });
+        const conn = session.conns.twitch;
+        conn.channel = 'test';
+        const calls = [];
+        const original = FCM.emoteLoader.twitchNative;
+        try {
+          FCM.emoteLoader.twitchNative = async opts => { calls.push(opts.setIds); return {}; };
+          const sink = makeSink(session, 'twitch');
+          sink.emoteSets(['early']);
+          sink.emoteSets(['complete']);
+          await conn.emoteChain;
+          if (calls.length !== 1 || calls[0].join() !== 'complete') throw Error('redundant account catalog request');
+          sink.emoteSets(['changed']);
+          await conn.emoteChain;
+          if (calls.length !== 2 || calls[1].join() !== 'changed') throw Error('subsequent change must still refresh');
+        } finally { FCM.emoteLoader.twitchNative = original; }
+      })()`, w.sandbox);
       const native = { Old: { url: 'old', selectable: true } };
       await w.sandbox.FCM.emoteCache.write('twitch', 'host', '', 'native', native);
       const payloads = [];
@@ -268,6 +557,35 @@ async function run() {
       assert.deepEqual(Object.keys(await K.emoteCache.read('twitch', 'host', 'viewer')).sort(), ['native']);
       assert.deepEqual(Object.keys((await K.emoteCache.read('twitch', 'host', 'viewer')).native), ['Kept'], 'smaller fresh list replaces cache');
       assert.equal(payloads.filter(msg => msg.type === 'emotes').at(-1).replace, true);
+      // The disk cache budget must never become a limit on the live picker.
+      const small = fresh;
+      fresh = Object.fromEntries(Array.from({ length: 20001 }, (_, i) =>
+        ['Reward' + i, { url: 'img' + i, selectable: true }]));
+      await vm.runInContext("loadTwitchEmotes(testSession, 'twitch')", w.sandbox);
+      const live = payloads.filter(msg => msg.type === 'emotes').at(-1).store;
+      assert.equal(Object.keys(live).length, 20001);
+      assert.equal(live.Reward20000.selectable, true);
+      fresh = small;
+      for (const empty of [null, {}]) await K.emoteCache.write('twitch', 'host', 'viewer', 'native', empty);
+      assert.deepEqual(Object.keys((await K.emoteCache.read('twitch', 'host', 'viewer')).native), ['Kept'],
+        'neither oversized nor empty lists displace the last usable disk cache');
+      // Simulate storage pressure without replacing the worker's cache logic.
+      const local = w.sandbox.chrome.storage.local;
+      const save = local.set, read = local.get;
+      // The harness normally returns object references. Extension reads are copies.
+      local.get = async key => structuredClone(await read(key));
+      local.set = async () => { throw Error('quota'); };
+      try { await K.emoteCache.write('twitch', 'miss', 'viewer', 'native', small); }
+      finally { local.set = save; local.get = read; }
+      assert.equal(await K.emoteCache.read('twitch', 'miss', 'viewer'), null);
+      const key = K.STORAGE_KEYS.emoteCache;
+      w.storage.local[key] = Object.fromEntries(Array.from({ length: 7 }, (_, i) =>
+        ['old' + i, { kinds: {}, at: i < 2 ? undefined : i }]));
+      await K.emoteCache.write('twitch', 'host', 'viewer', 'native', small);
+      assert.equal(Object.keys(w.storage.local[key]).length, 6, 'a new write evicts the oldest entries');
+      assert.ok(!('old0' in w.storage.local[key]) && !('old1' in w.storage.local[key]));
+      assert.deepEqual(Object.keys((await K.emoteCache.read('twitch', 'host', 'viewer')).native), ['Kept'],
+        'quota errors do not block later account lists');
       const realWrite = K.emoteCache.write;
       K.emoteCache.write = async () => { throw Error('fixture cache quota'); };
       account = null;

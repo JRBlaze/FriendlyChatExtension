@@ -1021,57 +1021,27 @@
 
 /* ── The site's own balances ───────────────────────────────────────────────── */
 
-/* Bits, Kicks and channel points, read off the page the overlay is covering.
-   Clicking one hands the click to the site's own control, so what opens is the
-   site's own menu rather than anything drawn here. */
-.fcm-native {
-  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-  padding: 2px 6px;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
+/* The footer follows the host. Keep the message editor separate from
+   the buttons so copied text and native editing never include their icons. */
+.fcm-footer, .fcm-native { display: flex; align-items: center; gap: 6px; }
+.fcm-footer { margin-top: 4px; }
+.fcm-native { flex: 1; min-width: 0; flex-wrap: wrap; gap: 0 3px; padding-inline-start: 6px; }
+.fcm-native-chip, .fcm-emote-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 28px; min-height: 30px; padding: 0 4px; border-radius: 5px;
+  background: transparent; color: var(--text); border: 0; cursor: pointer;
+  font: 600 14px/1.2 var(--fcm-font); font-variant-numeric: tabular-nums;
 }
-.fcm-native-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 24px; padding: 0 6px; border-radius: 4px;
-  border: 1px solid var(--border); background: var(--surface2);
-  color: var(--text-muted); font-family: var(--fcm-mono);
-  font-size: 9.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
-  transition: border-color .15s, background .15s, color .15s;
+.fcm-native-chip[hidden], .fcm-native-val:empty, .fcm-native-chip:has(img) svg { display: none; }
+.fcm-native-chip svg, .fcm-native-chip img, .fcm-emote-btn svg {
+  display: block; flex: none; width: 19px; height: 19px; object-fit: contain;
 }
-.fcm-native-chip:hover { border-color: var(--border2); background: var(--surface3); color: var(--text); }
-.fcm-native-key {
-  font-size: max(9px, calc(var(--fcm-size) - 3.5px));
-  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim);
-}
-.fcm-native-val { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
-
-.fcm-native[data-platform="twitch"] .fcm-native-chip { border-color: var(--twitch-border); }
-.fcm-native[data-platform="twitch"] .fcm-native-chip:hover { background: var(--twitch-dim); }
-.fcm-native[data-platform="kick"] .fcm-native-chip { border-color: var(--kick-border); }
-.fcm-native[data-platform="kick"] .fcm-native-chip:hover { background: var(--kick-dim); }
-
-/* Drops: the site's own crate, in the site's own colour, because the whole
-   point of the chip is that it reads as the button it is standing in for. The
-   icon leads and the word follows it, which is the other way round from the
-   balances — those are a label and a number, and this is a thing to press. */
-.fcm-native-drops svg { width: 12px; height: 12px; display: block; flex-shrink: 0; }
-.fcm-native[data-platform="twitch"] .fcm-native-drops { color: var(--twitch-text); }
-.fcm-native[data-platform="twitch"] .fcm-native-drops .fcm-native-key { color: inherit; }
-
-/* A bonus that is sitting there waiting is worth looking like a thing to press,
-   rather than another read-out. */
-.fcm-native-claim {
-  margin-left: auto;
-  border-color: transparent !important;
-  background: var(--accent-fill) !important;
-  color: #fff !important;
-  letter-spacing: 0.04em; text-transform: uppercase; font-size: 8.5px;
-}
-.fcm-native-claim:hover { filter: brightness(1.12); }
-
-/* ── Composer ──────────────────────────────────────────────────────────────── */
-
+.fcm-native-chip:hover, .fcm-emote-btn:hover { background: var(--surface3); }
+.fcm-composer button:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.fcm-root[data-host="twitch"] .fcm-native svg { color: var(--twitch-text); }
+.fcm-root[data-host="kick"] .fcm-native svg { color: var(--kick-text); }
+.fcm-root[data-host] .fcm-native [data-kind="claim"] svg { color: var(--badge-vip); }
+.fcm-root[data-host="twitch"] [data-kind="drops"] { margin-inline-start: 8px; }
 .fcm-composer {
   display: flex;
   flex-direction: column;
@@ -1080,8 +1050,37 @@
   background: var(--surface);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
+  container-type: inline-size;
 }
-.fcm-composer-row { display: flex; align-items: center; gap: 4px; }
+.fcm-composer-row {
+  display: flex; align-items: center; min-height: 41px; padding: 0 4px;
+  background: var(--surface); border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--text) 85%, transparent);
+}
+.fcm-root[data-host="kick"] .fcm-composer-row {
+  margin-inline: 8px; gap: 7px;
+  min-height: 47px; padding: 0 9px; border-radius: 8px; background: var(--bg);
+  border-color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+.fcm-root[data-host="kick"] .fcm-composer-row svg { width: 16px; height: 16px; }
+.fcm-root[data-host="kick"] .fcm-footer { margin-inline: 8px; }
+.fcm-root[data-host="kick"] [data-kind="settings"] svg { width: 16px; height: 16px; }
+.fcm-root[data-host="kick"] [data-kind="settings"] circle { display: none; }
+.fcm-root[data-host="kick"] .fcm-native { gap: 0 12px; padding-inline-start: 4px; }
+.fcm-root[data-host="kick"] .fcm-native svg { width: 16px; height: 16px; }
+.fcm-root[data-host="kick"] .fcm-composer-row:focus-within, .fcm-composer-row:focus-within {
+  border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text);
+}
+/* On Kick, keep the gear at the right edge until there is a draft to send. */
+.fcm-root[data-host="kick"] .fcm-composer:has(.fcm-input-empty) .fcm-send { display: none; }
+@container (max-width: 270px) {
+  .fcm-footer, .fcm-native, .fcm-root[data-host="kick"] .fcm-native { gap: 0 2px; }
+  .fcm-root[data-host] .fcm-native { padding-inline-start: 0; }
+  .fcm-root[data-host="twitch"] [data-kind="drops"] { margin-inline-start: 0; }
+  .fcm-root[data-host="kick"] .fcm-composer-row, .fcm-root[data-host="kick"] .fcm-footer { margin-inline: 0; }
+  .fcm-footer .fcm-native-chip { min-width: 24px; padding: 0 2px; gap: 3px; font-size: 12px; }
+  .fcm-footer .fcm-send { padding: 0 7px; }
+}
 .fcm-recent-emotes { display: flex; gap: 4px; min-width: 0; max-width: 100%; padding: 0; }
 .fcm-recent-emotes[hidden] { display: none; }
 .fcm-recent-emote { flex: 0 0 32px; height: 32px; padding: 3px; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
@@ -1162,17 +1161,7 @@
   max-width: 110px; overflow: hidden; text-overflow: ellipsis;
 }
 
-.fcm-emote-btn {
-  width: 28px; height: 28px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 6px; border: 1px solid var(--border);
-  background: var(--surface2); color: var(--text-muted);
-  font-size: 15px; line-height: 1; cursor: pointer; padding: 0;
-  transition: border-color .15s, color .15s, background .15s;
-}
-.fcm-emote-btn:hover { border-color: var(--border2); color: var(--text); background: var(--surface3); }
-/* Opens the site's own GIF keyboard. Wider than the emote button because it
-   is a word rather than a glyph; the same shape otherwise. */
+/* Available inside the extension's emote picker. */
 .fcm-gif-btn {
   height: 28px; padding: 0 5px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -1202,17 +1191,14 @@
   /* The placeholder is positioned against this box. */
   position: relative;
   min-width: 0;
-  min-height: 28px;
+  min-height: 32px;
   max-height: 84px;
-  padding: 4px 7px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface2);
+  padding: 7px 5px;
   color: var(--text);
   font-family: var(--fcm-font);
   /* Follows the Text size setting, like the feed does. It holds emotes now, so
      a box pinned at one size while the messages grow reads as a mistake. */
-  font-size: max(12px, calc(var(--fcm-size) - 1px));
+  font-size: max(12px, var(--fcm-size));
   line-height: 1.3;
   outline: none;
   white-space: pre-wrap;
@@ -1220,7 +1206,6 @@
   overflow-y: auto;
   cursor: text;
 }
-.fcm-input:focus { border-color: var(--accent); }
 /* Shown by the class rather than by :empty, because an editable box keeps a
    stray text node around long after it looks empty.
 
@@ -1234,13 +1219,16 @@
 .fcm-input.fcm-input-empty::before {
   content: attr(data-placeholder);
   position: absolute;
-  left: 9px; right: 9px; top: 5px;
-  color: var(--text-dim);
+  left: 5px; right: 5px; top: 7px;
+  color: color-mix(in srgb, var(--text) 25%, var(--text-muted));
   pointer-events: none;
   user-select: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.fcm-root[data-host="twitch"] .fcm-input-empty::before {
+  color: color-mix(in srgb, var(--text) 80%, var(--text-muted));
 }
 .fcm-input-emote {
   height: 1.55em;
@@ -1268,10 +1256,10 @@
 }
 
 .fcm-send {
-  height: 28px; padding: 0 9px; flex-shrink: 0;
-  border-radius: 6px; border: 1px solid transparent;
+  height: 32px; padding: 0 12px; flex-shrink: 0;
+  border-radius: 16px; border: 1px solid transparent;
   background: var(--send-bg); color: var(--send-fg);
-  font-family: var(--fcm-font); font-size: 12px; font-weight: 600; cursor: pointer;
+  font-family: var(--fcm-font); font-size: 14px; font-weight: 650; cursor: pointer;
 }
 .fcm-send:hover { filter: brightness(var(--send-hover)); }
 .fcm-send:disabled { opacity: 0.4; cursor: not-allowed; filter: none; }
@@ -1460,9 +1448,15 @@
 
 .fcm-ac-search {
   position: sticky; top: 0; z-index: 2;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
   padding: 7px 9px;
   background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.fcm-ac-jump {
+  order: 1; width: 100%; min-width: 0; height: 27px; padding: 0 6px;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface2); color: var(--text); cursor: pointer;
+  font: 500 12px var(--fcm-font, system-ui, sans-serif);
 }
 .fcm-ac-input {
   flex: 1; min-width: 0; height: 25px; padding: 0 8px;
@@ -1476,6 +1470,8 @@
   color: var(--text-dim); white-space: nowrap;
 }
 
+/* The search bar owns the sticky row. Section names scroll with their grids. */
+.fcm-ac-results .fcm-ac-header { position: static; }
 .fcm-emote-grid { display: flex; flex-wrap: wrap; gap: 3px; padding: 7px 9px; }
 .fcm-emote-cell {
   width: 34px; height: 34px;
@@ -1483,7 +1479,7 @@
   border-radius: 6px; cursor: pointer;
 }
 .fcm-emote-cell:hover { background: var(--surface3); }
-.fcm-emote-cell img { max-width: 28px; max-height: 28px; object-fit: contain; }
+.fcm-emote-cell img { width: 28px; height: 28px; object-fit: contain; }
 
 /* Action icons straddle the top edge of the active row. Only that row needs
    to paint outside its box. Other rows keep offscreen rendering containment. */
