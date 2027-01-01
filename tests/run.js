@@ -6053,37 +6053,57 @@ suites.compose = function () {
     const labels = list => list.map(section => section.title);
     eq(FCM.pickerSections([], null, 'twitch'), [], 'compose: an empty catalog with no saved favourites has no headings');
     const kick = picker('kick', 'kickhost');
-    eq(labels(kick), ['★ Favourites', 'KickHost <em>· this channel</em>', 'Collectible Emotes',
-      'Global Emotes', 'Apple', 'TwitchHost', 'Zebra', 'Twitch Hype Train', 'Twitch Prime', 'Twitch Rewards',
-      '7TV', 'BetterTTV', 'FrankerFaceZ'],
-    'compose: Kick shows favourites, current channel, collectibles, globals, alphabetical owners, then extra linked sources');
+    eq(labels(kick), ['★ Favorites', 'KickHost <em>· this channel</em>', 'Collectibles',
+      'Apple', 'TwitchHost', 'Zebra', 'Global', 'Emotes', 'BTTV', '7TV', 'frankerfacez'],
+    'compose: Kick lists channels before globals, emoji and other emotes, then providers');
     eq(kick.map(section => section.entries.map(e => e.index)),
-      [[7, 2], [4], [3], [0, 9, 16], [5, 8], [6], [1, 12], [15], [14], [13], [10, 11], [17, 19], [18, 20]],
+      [[7, 2], [4], [3], [5, 8], [6], [1, 12], [0, 16], [9, 13, 14, 15], [17, 19], [10, 11], [18, 20]],
       'compose: Kick preserves favourite order and original click indexes exactly once');
     const twitch = picker('twitch', 'twitchhost');
-    eq(labels(twitch), ['★ Favourites', 'TwitchHost <em>· this channel</em>', 'Apple', 'KickHost',
-      'Zebra', 'Unlocked Emotes', 'Global Emotes', '7TV', 'BetterTTV', 'FrankerFaceZ'],
-    'compose: Twitch shows favourites, channel, alphabetical owners, unlocked, globals and providers');
+    eq(labels(twitch), ['★ Favorites', 'TwitchHost <em>· this channel</em>', 'Apple', 'KickHost',
+      'Zebra', 'TwitchHypeTrain', 'Unlocked', 'Global', 'BTTV', '7TV', 'frankerfacez'],
+    'compose: Twitch shows channels, special sets, unlocked, globals and providers');
     eq(twitch.map(section => section.entries.map(e => e.index)),
-      [[7, 2], [6], [5, 8], [4], [1], [3, 12, 13, 14, 15], [0, 9, 16], [10, 11], [17, 19], [18, 20]],
-      'compose: Twitch groups personal unlocks without duplicating favourites or losing click indexes');
+      [[7, 2], [6], [5, 8], [4], [1, 12], [15], [3, 13, 14], [0, 9, 16], [17, 19], [10, 11], [18, 20]],
+      'compose: Twitch groups channel unlocks without duplicating favourites or losing click indexes');
+    const collections = ['Legendary', 'TwitchHypeTrain', 'HAHAHAlidays', 'Streamerluv',
+      'StreamWithPride', 'Hindsight2020Emotes'];
+    const rewards = [
+      entry('tail', { source: 'Twitch Rewards', owner: 'Zulu' }),
+      entry('here', { source: 'Twitch Rewards', owner: 'Room' }),
+      entry('hereBits', { source: 'Twitch Bits', owner: 'room' }),
+      entry('other', { source: 'Twitch Prime', owner: 'zulu' }),
+      entry('train', { source: 'Twitch Hype Train' }),
+      ...collections.map(owner => entry(owner, { platform: 'twitch', source: 'Twitch Rewards',
+        owner: owner.toLowerCase() })).reverse(),
+      entry('unassigned', { source: 'Twitch Rewards' }),
+      entry('linked', { platform: 'kick', owner: 'legendary', source: 'Kick Channel' }),
+    ];
+    const grouped = picker('twitch', 'room', rewards);
+    eq(labels(grouped), ['Room <em>· this channel</em>', 'legendary', 'Zulu', ...collections, 'Unlocked'],
+      'compose: only Twitch collections leave the A-Z list, with stable spelling and order');
+    eq(grouped.map(section => section.entries.map(e => e.index)),
+      [[1, 2], [12], [0, 3], [10], [4, 9], [8], [7], [6], [5], [11]],
+      'compose: a named train and ownerless Hype Train share a section, with no lost or repeated entries');
+    eq(labels(picker('kick', 'room', rewards)), ['Room <em>· this channel</em>', 'legendary', 'Zulu', 'Emotes'],
+      'compose: linked Twitch event sets stay available without extra Kick headings');
     eq(labels(FCM.pickerSections(items.slice(17), ['bttvChannel'], 'twitch', 'room')),
-      ['★ Favourites', 'BetterTTV', 'FrankerFaceZ'], 'compose: a provider favourite stays above its provider');
-    eq(labels(picker('kick', 'room', [items[3], items[7]])), ['★ Favourites', 'Collectible Emotes'],
+      ['★ Favorites', 'BTTV', 'frankerfacez'], 'compose: a provider favourite stays above its provider');
+    eq(labels(picker('kick', 'room', [items[3], items[7]])), ['★ Favorites', 'Collectibles'],
       'compose: a collectible takes no owner or current marker and empty sections disappear');
     eq(labels(picker('twitch', 'room', [
       entry('one', { platform: 'twitch', channel: true, source: 'Twitch Channel' }),
       entry('two', { owner: 'Room', source: 'Twitch Follow' }),
       entry('three', { platform: 'twitch', channel: true, owner: 'Room', source: 'Twitch Bits' }),
       entry('four', { source: 'Twitch Sub' }),
-    ])), ['Room <em>· this channel</em>', 'Unlocked Emotes'],
+    ])), ['Room <em>· this channel</em>', 'Unlocked'],
     'compose: unresolved owners and channel provider sets share one current heading');
     eq(labels(picker('twitch', 'room', [entry('linked', { owner: 'Room', platform: 'kick', channel: true })])),
       ['Room'], 'compose: an identical name on the other platform does not identify the host');
     eq(labels(picker('kick', '', [entry('x', { channel: true })])),
       ['Channel Emotes <em>· this channel</em>'], 'compose: unnamed current channel has a readable heading');
-    eq(labels(picker('kick', 'room', [items[0], entry('x', { owner: 'Global Emotes' }), entry('unknown', {})])),
-      ['Global Emotes', 'Global Emotes', 'Emotes'], 'compose: a channel name cannot merge into a category');
+    eq(labels(picker('kick', 'room', [items[0], entry('x', { owner: 'Global' }), entry('unknown', {})])),
+      ['Global', 'Global', 'Emotes'], 'compose: a channel name cannot merge into a category');
     eq(labels(picker('twitch', 'room', [entry('x', { owner: '<img src=x onerror=alert(1)>' })])),
       ['&lt;img src=x onerror=alert(1)&gt;'], 'compose: a channel cannot name itself into the picker’s markup');
     eq(labels(picker('kick', 'room', [entry('y', { owner: '<b>Room</b>', channel: true })])),

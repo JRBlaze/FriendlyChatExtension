@@ -154,16 +154,17 @@ async function run() {
       .matchAll(/class="fcm-ac-header">(.+?)<\/div>/g), match => match[1]);
     api.toggleEmotePicker();
     const room = 'Room <em>· this channel</em>';
-    const first = ['★ Favourites (1)', room + (hostPlatform === 'kick' ? ' (2)' : ' (1)')];
+    const first = ['★ Favorites (1)', room + (hostPlatform === 'kick' ? ' (2)' : ' (1)')];
     const owners = ['alpha (1)', 'Zulu (1)'];
     const expected = hostPlatform === 'kick'
-      ? [...first, 'Collectible Emotes (1)', ...owners, 'Twitch Hype Train (1)']
-      : [...first, ...owners, 'Unlocked Emotes (2)', 'Global Emotes (1)'];
-    expected.push('7TV (2)', 'BetterTTV (1)', 'FrankerFaceZ (1)');
+      ? [...first, 'Collectibles (1)', ...owners, 'Emotes (1)']
+      : [...first, ...owners, 'TwitchHypeTrain (1)', 'Unlocked (1)', 'Global (1)'];
+    expected.push('BTTV (1)', '7TV (2)', 'frankerfacez (1)');
     assert.deepEqual(headings(), expected, hostPlatform + ' shows all provider groups, omits locked and learned favourites');
     const jump = popup.querySelector('.fcm-ac-jump');
     assert.equal(jump.hidden, false, 'multiple sections have a jump menu');
-    assert.equal(jump.children.at(-1).textContent, 'FrankerFaceZ (1)');
+    assert.deepEqual(jump.children.map(option => option.textContent),
+      expected.map(label => label.replace(/<[^>]*>/g, '')), 'every visible heading is a jump target in order');
     assert.equal(jump.disabled, false, 'the menu becomes available after filling');
     jump.selectedIndex = 2;
     jump.fire('blur');
@@ -307,6 +308,23 @@ async function run() {
   store = await F.emoteLoader.twitchNative(opts);
   assert.equal(store.Owned.selectable, true, 'valid owner records still load alongside malformed entries');
   assert.equal(store.NoId, undefined);
+
+  // Account rewards can be absent from the public channel list. A failed
+  // owner lookup must not move this broadcaster's unlocks out of the room.
+  user = [
+    { id: 'reward', name: 'RoomReward', owner_id: '123', emote_type: 'rewards' },
+    { id: 'bits', name: 'OtherBits', owner_id: '456', emote_type: 'bitstier' },
+  ];
+  store = await F.emoteLoader.twitchNative({ ...opts, broadcasterId: 123 });
+  assert.equal(store.RoomReward.channel, true);
+  assert.equal(store.OtherBits.channel, undefined);
+  assert.equal(store.ChannelSub.selectable, false);
+  const roomCatalog = fixture();
+  roomCatalog.setEmotes('twitch', 'native', store);
+  const roomSections = roomCatalog.pickerSections(roomCatalog.allEmoteEntries('twitch'), [], 'twitch', 'room');
+  assert.deepEqual(plain(roomSections.map(section => [section.title, section.entries.map(e => e.item.name)])), [
+    ['room <em>· this channel</em>', ['RoomReward']], ['Unlocked', ['OtherBits']], ['Global', ['Global']],
+  ], 'the broadcaster ID identifies current rewards without granting access to locked subscriptions');
 
   const kick = F.parseKickEmotePayload([
     { id: 1, slug: 'host', emotes: [{ id: 1, name: 'Paid', subscribers_only: true }, { id: 2, name: 'Free' }] },
