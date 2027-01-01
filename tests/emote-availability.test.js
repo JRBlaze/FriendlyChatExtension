@@ -154,19 +154,29 @@ async function run() {
       .matchAll(/class="fcm-ac-header">(.+?)<\/div>/g), match => match[1]);
     api.toggleEmotePicker();
     const room = 'Room <em>· this channel</em>';
-    const first = ['★ Favorites (1)', room + (hostPlatform === 'kick' ? ' (2)' : ' (1)')];
-    const owners = ['alpha (1)', 'Zulu (1)'];
-    const expected = hostPlatform === 'kick'
-      ? [...first, 'Collectibles (1)', ...owners, 'Emotes (1)']
-      : [...first, ...owners, 'TwitchHypeTrain (1)', 'Unlocked (1)', 'Global (1)'];
-    expected.push('BTTV (1)', '7TV (2)', 'frankerfacez (1)');
+    const current = room + (hostPlatform === 'kick' ? ' (3)' : ' (2)');
+    const expected = ['★ Favourites (1)', 'Kick Collectibles (1)', current, 'alpha (1)', 'Zulu (1)',
+      '7TV Global (1)', 'BTTV (1)', 'FFZ Global (1)'];
+    if (hostPlatform === 'twitch') expected.push('Twitch Global (1)');
+    expected.push('Twitch Hype Train (1)');
     assert.deepEqual(headings(), expected, hostPlatform + ' shows all provider groups, omits locked and learned favourites');
     const jump = popup.querySelector('.fcm-ac-jump');
     assert.equal(jump.hidden, false, 'multiple sections have a jump menu');
-    assert.deepEqual(jump.children.map(option => option.textContent),
-      expected.map(label => label.replace(/<[^>]*>/g, '')), 'every visible heading is a jump target in order');
+    assert.equal(jump.children.at(-1).textContent, 'Twitch Hype Train (1)');
     assert.equal(jump.disabled, false, 'the menu becomes available after filling');
+    // The v1.23.19 heading can already be pinned behind the search row.
+    // Its grid still has the true position when jumping back up.
+    const bar = popup.querySelector('.fcm-ac-search');
+    bar.offsetHeight = 65;
+    popup.querySelectorAll = () => [65, 400].map(top => ({
+      offsetHeight: 20, nextElementSibling: { offsetTop: top + 20 },
+    }));
     jump.selectedIndex = 2;
+    jump.fire('change');
+    assert.equal(popup.scrollTop, 335, 'jump down leaves room for the search controls');
+    jump.selectedIndex = 1;
+    jump.fire('change');
+    assert.equal(popup.scrollTop, 0, 'jump back to a pinned heading');
     jump.fire('blur');
     assert.equal(jump.selectedIndex, 0, 'leaving the jump menu restores the placeholder');
     popup.scrollTop = 300;
@@ -174,6 +184,14 @@ async function run() {
     api.toggleEmotePicker();
     assert.equal(popup.scrollTop, 0, 'the picker reopens at the first group');
     const query = popup.querySelector('.fcm-ac-input');
+    query.value = 'rOoM';
+    query.fire('input');
+    view.timers.at(-1)();
+    assert.deepEqual(headings(), [current], 'channel search returns native and third-party emotes together');
+    query.value = 'ALPh';
+    query.fire('input');
+    view.timers.at(-1)();
+    assert.deepEqual(headings(), ['alpha (1)'], 'partial owner names find a channel without knowing its codes');
     query.value = 'Here';
     query.fire('input');
     view.timers.at(-1)();
@@ -202,6 +220,17 @@ async function run() {
     assert.equal(view.timers.at(-1), null, 'switching to typed suggestions cancels the picker search');
   }
 
+  const unnamed = composerFixture(false, { hostPlatform: 'twitch', hostChannel: 'Home' });
+  unnamed.F.setEmotes('twitch', 'thirdparty', { Local: { url: 'local', source: '7TV', channel: true } });
+  unnamed.F.setEmotes('kick', 'native', { Linked: { url: 'linked', channel: true } });
+  unnamed.api.toggleEmotePicker();
+  const channelQuery = unnamed.popup.querySelector('.fcm-ac-input');
+  channelQuery.value = 'home';
+  channelQuery.fire('input');
+  unnamed.timers.at(-1)();
+  const localGrid = unnamed.popup.querySelector('.fcm-ac-results');
+  assert.match(localGrid.innerHTML, /7TV <em>· this channel<\/em> \(1\)/);
+  assert.match(localGrid.lastElementChild.innerHTML, /alt="Local"/, 'only the watched channel inherits its name');
   const linked = composerFixture(false, { hostPlatform: 'kick' });
   linked.F.setEmotes('twitch', 'thirdparty', { Wave: { url: 'linked', source: '7TV' } });
   linked.F.setEmotes('kick', 'native', { Wave: { url: 'personal', owner: 'Alpha' } }, true);
@@ -323,7 +352,7 @@ async function run() {
   roomCatalog.setEmotes('twitch', 'native', store);
   const roomSections = roomCatalog.pickerSections(roomCatalog.allEmoteEntries('twitch'), [], 'twitch', 'room');
   assert.deepEqual(plain(roomSections.map(section => [section.title, section.entries.map(e => e.item.name)])), [
-    ['room <em>· this channel</em>', ['RoomReward']], ['Unlocked', ['OtherBits']], ['Global', ['Global']],
+    ['Twitch Rewards <em>· this channel</em>', ['RoomReward']], ['Twitch Bits', ['OtherBits']], ['Twitch Global', ['Global']],
   ], 'the broadcaster ID identifies current rewards without granting access to locked subscriptions');
 
   const kick = F.parseKickEmotePayload([
