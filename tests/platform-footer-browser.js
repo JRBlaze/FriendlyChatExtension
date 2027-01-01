@@ -282,6 +282,8 @@ async function browseWholeCatalog(page, platform) {
     return panel.scrollTop > 0 && top > panel.getBoundingClientRect().top
       && Math.abs(heading.top - top) <= 1 && heading.bottom <= panel.getBoundingClientRect().bottom;
   }), 'jump reveals the second channel below the sticky picker controls');
+  await jump.press('ArrowUp');
+  assert.equal(await popup.evaluate(el => el.scrollTop), 0, 'jumping back reaches the first group');
   await search.focus();
   await checkCatalog();
   await popup.evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -294,9 +296,9 @@ async function browseWholeCatalog(page, platform) {
     const header = img.closest('.fcm-emote-grid').previousElementSibling;
     const box = img.getBoundingClientRect();
     return header.textContent === 'Zulu (1)'
-      && popup.querySelector('.fcm-ac-header').getBoundingClientRect().bottom < popup.getBoundingClientRect().top
+      && popup.querySelector('.fcm-ac-header').getBoundingClientRect().bottom <= popup.querySelector('.fcm-ac-search').getBoundingClientRect().bottom
       && header.getBoundingClientRect().top >= popup.querySelector('.fcm-ac-search').getBoundingClientRect().bottom
-      && box.width === 28 && box.height === 28
+      && box.width === 16 && box.height === 16
       && box.bottom <= popup.getBoundingClientRect().bottom
       && img.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === img;
   }), 'scrolling alone reveals the final channel heading and a clickable image');
@@ -337,30 +339,28 @@ async function pickerOrder(page, platform) {
     const url = location.origin + '/icons/icon48.png';
     overlay.applyStoredSettings({ ...mem.local.fcm_settings_v1, favouriteEmotes: ['OrderStar', 'OrderLocked'] });
     overlay.setEmotes(platform, 'native', {
-      OrderLast: { owner: 'Zulu', url },
+      OrderLast: { owner: 'Zulu', source: 'Twitch Hype Train', url },
       OrderGlobal: { source: twitch ? 'Twitch Global' : 'Kick Global', url },
       OrderStar: { owner: 'Zulu', url },
       OrderCurrent: { owner: host, channel: true, url },
       OrderFirst: { owner: 'alpha', url },
-      OrderHereUnlock: { owner: host, source: twitch ? 'Twitch Rewards' : 'Kick Channel', url },
-      OrderOtherUnlock: { owner: 'Zulu', source: twitch ? 'Twitch Bits' : 'Kick Channel', url },
-      ...(twitch ? {
-        OrderPride: { owner: 'streamwithpride', url },
-        OrderLegend: { owner: 'Legendary', url },
-        OrderHoliday: { owner: 'HAHAHAlidays', url },
-        Order2020: { owner: 'Hindsight2020Emotes', url },
-        OrderLove: { owner: 'Streamerluv', url },
-        OrderTrain: { source: 'Twitch Hype Train', url },
-      } : { OrderEmoji: { source: 'Kick Emoji', url } }),
       OrderPersonal: twitch ? { source: 'Twitch Rewards', url }
         : { source: 'Kick Collectibles', collectible: true, url },
+      ...(twitch && {
+        OrderPride: { owner: 'StreamWithPride', url },
+        OrderPast: { owner: 'hindsight2020emotes', source: 'Twitch Rewards', url },
+        OrderLove: { owner: 'Streamerluv', url },
+        OrderHoliday: { owner: 'HAHAHAlidays', url },
+        OrderTrain: { source: 'Twitch Hype Train', url },
+        OrderLegend: { owner: 'Legendary', url },
+      }),
       OrderLocked: { selectable: false, url },
     });
     // Seed providers out of order. BTTV and FFZ arrive from linked Twitch
-    // when the watched page is Kick. Channel and global sets share a heading.
+    // when the watched page is Kick. Only globals stay in provider groups.
     for (const source of ['FFZ', 'BTTV', '7TV']) {
       overlay.setEmotes(source === '7TV' ? platform : 'twitch', 'thirdparty', {
-        ['Order' + source + 'Local']: { source, channel: true, owner: host, url },
+        ['Order' + source + 'Local']: { source, channel: true, owner: twitch || source === '7TV' ? host : 'Linked', url },
         ['Order' + source + 'Global']: { source: source + ' Global', url },
       });
     }
@@ -369,18 +369,25 @@ async function pickerOrder(page, platform) {
   const popup = page.locator('.fcm-ac');
   const search = popup.locator('.fcm-ac-input');
   const headings = popup.locator('.fcm-ac-results .fcm-ac-header');
-  const expected = ['★ Favorites (1)', host + ' · this channel (2)', ...(twitch
-    ? ['alpha (1)', 'Zulu (2)', 'Legendary (1)', 'TwitchHypeTrain (1)', 'HAHAHAlidays (1)',
-      'Streamerluv (1)', 'StreamWithPride (1)', 'Hindsight2020Emotes (1)', 'Unlocked (1)', 'Global (1)']
-    : ['Collectibles (1)', 'alpha (1)', 'Zulu (2)', 'Global (1)', 'Emotes (1)']),
-    'BTTV (2)', '7TV (2)', 'frankerfacez (2)'];
+  const expected = ['★ Favourites (1)', ...(twitch
+    ? [host + ' · this channel (4)', 'alpha (1)', 'HAHAHAlidays (1)', 'hindsight2020emotes (1)',
+      'Legendary (1)', 'Streamerluv (1)', 'StreamWithPride (1)', 'Zulu (1)']
+    : ['Kick Collectibles (1)', host + ' · this channel (2)', 'Linked · this channel (2)', 'alpha (1)', 'Zulu (1)']),
+    '7TV Global (1)', 'BTTV Global (1)', 'FFZ Global (1)',
+    ...(twitch ? ['Twitch Global (1)', 'Twitch Hype Train (1)', 'Twitch Rewards (1)'] : ['Kick Global (1)'])];
   await open.click();
   await search.waitFor();
-  assert.deepEqual(await headings.allTextContents(), expected.map(label => label.replace('7TV (2)', '7TV (10)')));
-  const providers = await headings.evaluateAll(rows => rows.slice(-3).map(row =>
+  assert.deepEqual(await headings.allTextContents(), expected.map(label => label.replace('7TV Global (1)', '7TV Global (9)')));
+  const providers = await headings.evaluateAll(rows => rows.filter(row => /^(7TV|BTTV|FFZ) Global /.test(row.textContent)).map(row =>
     Array.from(row.nextElementSibling.querySelectorAll('img'), img => img.alt).filter(name => name.startsWith('Order')).sort()));
-  assert.deepEqual(providers, ['BTTV', '7TV', 'FFZ'].map(source =>
-    ['Order' + source + 'Global', 'Order' + source + 'Local']));
+  assert.deepEqual(providers, [['Order7TVGlobal'], ['OrderBTTVGlobal'], ['OrderFFZGlobal']]);
+  const cells = row => headings.nth(row).evaluate(el =>
+    Array.from(el.nextElementSibling.querySelectorAll('img'), img => img.alt).sort());
+  assert.deepEqual(await cells(twitch ? 1 : 2), twitch
+    ? ['Order7TVLocal', 'OrderBTTVLocal', 'OrderCurrent', 'OrderFFZLocal'] : ['Order7TVLocal', 'OrderCurrent']);
+  if (!twitch) assert.deepEqual(await cells(3), ['OrderBTTVLocal', 'OrderFFZLocal']);
+  assert.equal(await headings.nth(2).evaluate(el => getComputedStyle(el).textTransform), 'uppercase');
+  assert.equal(await popup.locator('.fcm-emote-cell img').first().evaluate(img => img.getBoundingClientRect().width), 28);
   assert.equal(await popup.locator('.fcm-emote-cell img').first().getAttribute('alt'), 'OrderStar');
   await popup.evaluate(el => { el.scrollTop = el.scrollHeight; });
   assert.ok(await popup.evaluate(el => el.scrollTop > 0));
@@ -388,6 +395,10 @@ async function pickerOrder(page, platform) {
   await search.press('Escape');
   await open.click();
   assert.equal(await popup.evaluate(el => el.scrollTop), 0, 'reopening starts at favourites');
+  await search.fill('zuLU');
+  await page.clock.fastForward(200);
+  assert.deepEqual(await headings.allTextContents(), ['★ Favourites (1)', 'Zulu (1)']);
+  assert.deepEqual(await cells(1), ['OrderLast'], 'search by channel finds its reward emotes');
   await search.fill('Order');
   await page.clock.fastForward(200);
   assert.deepEqual(await headings.allTextContents(), expected);
@@ -411,12 +422,14 @@ async function pickerOrder(page, platform) {
   const star = popup.locator('button[data-fav="OrderFFZLocal"]');
   await popup.locator('img[alt="OrderFFZLocal"]').hover();
   await star.click();
-  assert.equal(await headings.first().textContent(), '★ Favorites (2)');
-  assert.equal(await headings.last().textContent(), 'frankerfacez (1)');
+  assert.equal(await headings.first().textContent(), '★ Favourites (2)');
+  assert.equal(await headings.nth(twitch ? 1 : 3).textContent(),
+    twitch ? host + ' · this channel (3)' : 'Linked · this channel (1)', 'starring removes the code from its channel');
+  assert.equal(await headings.last().textContent(), expected.at(-1));
   assert.equal(await popup.locator('.fcm-emote-cell img').first().getAttribute('alt'), 'OrderFFZLocal');
   await popup.evaluate(el => { el.scrollTop = 0; });
   await star.click();
-  assert.deepEqual(await headings.allTextContents(), expected, 'unstar restores the provider section');
+  assert.deepEqual(await headings.allTextContents(), expected, 'unstar restores the channel section');
   assert.equal(await search.inputValue(), 'Order');
   assert.equal(await draft.evaluate(el => el.value.trim()), 'OrderFirst', 'starring never inserts an emote');
   await search.press('Escape');

@@ -1470,8 +1470,6 @@
   color: var(--text-dim); white-space: nowrap;
 }
 
-/* The search bar owns the sticky row. Section names scroll with their grids. */
-.fcm-ac-results .fcm-ac-header { position: static; }
 .fcm-emote-grid { display: flex; flex-wrap: wrap; gap: 3px; padding: 7px 9px; }
 .fcm-emote-cell {
   width: 34px; height: 34px;
@@ -1479,7 +1477,7 @@
   border-radius: 6px; cursor: pointer;
 }
 .fcm-emote-cell:hover { background: var(--surface3); }
-.fcm-emote-cell img { width: 28px; height: 28px; object-fit: contain; }
+.fcm-emote-cell img { max-width: 28px; max-height: 28px; object-fit: contain; }
 
 /* Action icons straddle the top edge of the active row. Only that row needs
    to paint outside its box. Other rows keep offscreen rendering containment. */

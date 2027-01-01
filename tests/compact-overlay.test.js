@@ -29,12 +29,16 @@ function run() {
   assert.match(css, /\.fcm-composer button:focus-visible\s*\{[^}]*outline:/);
   assert.doesNotMatch(css, /\.fcm-native-key/, 'the legacy uppercase labels have gone');
   assert.match(source, /class="fcm-recent-emotes"[\s\S]+class="fcm-composer-row"[\s\S]+class="fcm-footer"[\s\S]+class="fcm-send"/);
-  assert.equal(declarations('.fcm-ac-results .fcm-ac-header').position, 'static', 'group names scroll with the emotes below search');
+  const heading = declarations('.fcm-ac-header');
+  assert.deepEqual([heading.position, heading['font-size'], heading['text-transform'], heading.color],
+    ['sticky', '9px', 'uppercase', 'var(--text-dim)'], 'v1.23.19 compact picker headings');
+  assert.deepEqual(declarations('.fcm-ac-results .fcm-ac-header'), {}, 'no picker-specific heading override');
   assert.equal(declarations('.fcm-ac-search')['flex-wrap'], 'wrap', 'jump menu has room below search');
   assert.equal(declarations('.fcm-ac-jump').order, '1', 'jump menu follows the GIF button visually');
   assert.equal(declarations('.fcm-ac-jump').width, '100%', 'narrow panels keep a full-width category menu');
   const cell = declarations('.fcm-emote-cell img');
-  assert.deepEqual([cell.width, cell.height, cell['object-fit']], ['28px', '28px', 'contain'], 'lazy images have a stable box before loading');
+  assert.deepEqual(cell, { 'max-width': '28px', 'max-height': '28px', 'object-fit': 'contain' },
+    'v1.23.19 keeps small emotes at their natural size and caps larger ones');
   assert.equal(declarations('.fcm-feed')['min-height'], '0', 'menus never force the feed outside its panel');
   assert.match(css, /\.fcm-section-toggle:focus-visible\s*\{[^}]*outline:/, 'disclosures remain keyboard-visible');
   assert.equal(declarations('.fcm-chip-btn')['max-width'], '100%', 'long channel controls stay inside the panel');

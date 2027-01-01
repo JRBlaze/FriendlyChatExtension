@@ -68,76 +68,63 @@
     return items;
   };
 
-  // Twitch reports these event collections as owners alongside real channels.
-  const twitchCollections = [
-    'Legendary', 'TwitchHypeTrain', 'HAHAHAlidays', 'Streamerluv', 'StreamWithPride', 'Hindsight2020Emotes',
-  ];
-  const collectionNames = new Map(twitchCollections.map(title => [title.toLowerCase(), title]));
+  // Channel search can also find a host set with no owner label. A linked
+  // channel may have its own current flag, and collectibles have no owner.
+  function pickerOwner(item, hostPlatform, hostChannel) {
+    if (item.collectible) return '';
+    if (item.owner) return item.owner;
+    return item.channel && (!item.platform || item.platform === hostPlatform) ? hostChannel : '';
+  }
 
   /**
    * The picker's sections, in the order they are drawn.
    *
    * Lifted out of the panel so it can be asked what it would draw. Everything
-   * it needs is in the arguments, including the host site and channel.
-   * What comes back is `{ title, entries }`, where a
+   * it needs is its arguments: the emotes to lay out and the favourites in the
+   * order they were starred. What comes back is `{ title, entries }`, where a
    * title is already escaped — it carries the "this channel" marker as markup —
    * and an entry is `{ item, index }`, the index being the emote's place in
    * the list handed in, which is what a click reads back.
    */
-  FCM.pickerSections = function (matches, favouriteOrder, hostPlatform, hostChannel = '') {
-    const kick = hostPlatform === 'kick';
-    const watched = hostChannel.toLowerCase();
-    const priority = kick
-      ? ['current', 'collectible', 'owner', 'global', 'emotes']
-      : ['current', 'owner', ...twitchCollections, 'unlocked', 'global'];
-    priority.push('BTTV', '7TV', 'FFZ');
-    const groups = new Map();
+  FCM.pickerSections = function (matches, favouriteOrder) {
+    // Grouped by the channel an emote belongs to, and by what kind of emote
+    // it is when no channel owns it. A subscriber to thirty channels had all
+    // of it under one "Twitch Sub" heading, which is a list of every emote
+    // they have rather than an answer to "what can I send here".
+    const groups = new Map();   // lowercased key -> { title, entries }
     const favs = [];
     const order = Array.isArray(favouriteOrder) ? favouriteOrder : [];
 
-    const group = (kind, title) => {
-      // One current channel even when a lookup missed its name. Keep owner
-      // names separate from categories, and prefer display-name capitalization.
-      const key = kind === 'current' ? kind : kind + ':' + title.toLowerCase();
-      let section = groups.get(key);
-      if (!section) {
-        section = { kind, title, entries: [] };
-        groups.set(key, section);
-      } else if (title !== title.toLowerCase() && section.title === section.title.toLowerCase()) {
-        section.title = title;
-      }
-      return section;
-    };
-
     const groupFor = (item) => {
-      // Provider globals and channel sets share one section per provider.
-      // Classify them before considering ownership or the global suffix.
-      const provider = /^(7TV|BTTV|FFZ)(?: Global)?$/.exec(item.source);
-      if (provider) {
-        const code = provider[1];
-        return group(code, code === 'FFZ' ? 'frankerfacez' : code);
+      // Collectibles belong to the viewer rather than to any channel, so they
+      // are grouped by what they are, and nothing a channel says about them
+      // is read here. Kick's own picker does the same, and somebody who went
+      // and collected an emote wants to find it as a set rather than
+      // scattered through whichever channel it came from. It also keeps one
+      // section at a time as the room you are in: an emote that shares a name
+      // with something in the channel's own set arrives marked both ways.
+      const mine = !!item.collectible;
+      const owner = mine ? '' : (item.owner || '');
+      const title = owner || item.source || 'Emotes';
+      // Keyed case-insensitively: the same channel arrives as a login from
+      // the third-party providers and as a display name from Twitch, and
+      // "jynxzi" and "Jynxzi" are not two channels.
+      const key = title.toLowerCase();
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          title, owner: !!owner, channel: false, collectible: false, entries: [],
+        };
+        groups.set(key, group);
       }
-
-      // A collectible can have acquired a channel flag from a same-name emote.
-      if (item.collectible) return kick
-        ? group('collectible', 'Collectibles') : group('unlocked', 'Unlocked');
-
-      // Both sides of a linked chat can report a current channel. Only mark
-      // the host's, including sets named for the same channel.
-      const owner = item.owner || '';
-      const onHost = !item.platform || item.platform === hostPlatform;
-      if (onHost && (item.channel || (owner && owner.toLowerCase() === watched))) {
-        return group('current', owner || hostChannel || 'Channel Emotes');
+      if (mine) { group.collectible = true; return group; }
+      // Prefer the spelling that carries capitals, which is the one the
+      // platform shows people.
+      if (owner && title !== title.toLowerCase() && group.title === group.title.toLowerCase()) {
+        group.title = title;
       }
-
-      // A named channel keeps its rewards. Only ownerless Hype Train
-      // entries need the type as a fallback for the collection name.
-      const collection = item.platform !== 'kick' && collectionNames.get(owner.toLowerCase());
-      if (collection) return kick ? group('emotes', 'Emotes') : group(collection, collection);
-      if (owner) return group('owner', owner);
-      if (!kick && item.source === 'Twitch Hype Train') return group('TwitchHypeTrain', 'TwitchHypeTrain');
-      if (/\bGlobal$/.test(item.source) || (!kick && item.source === 'Kick Emoji')) return group('global', 'Global');
-      return kick ? group('emotes', 'Emotes') : group('unlocked', 'Unlocked');
+      if (item.channel) group.channel = true;
+      return group;
     };
 
     matches.forEach((item, index) => {
@@ -151,19 +138,30 @@
     // In the order they were starred, not the order the providers list them.
     favs.sort((a, b) => order.indexOf(a.item.name) - order.indexOf(b.item.name));
 
-    const ordered = [...groups.values()].sort((a, b) =>
-      priority.indexOf(a.kind) - priority.indexOf(b.kind)
-      || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+    // Collectibles first, then the channel being watched, then the other
+    // channels by name, then everything that belongs to nobody — globals,
+    // Prime, hype train.
+    //
+    // Collectibles lead for the same reason favourites do: it is a short set
+    // this viewer went and earned, it is usable in every channel, and it is
+    // the one section that is about them rather than about where they are.
+    // Kick's own picker puts it first too, straight after recently used.
+    const ordered = [...groups.values()].sort((a, b) => {
+      if (a.collectible !== b.collectible) return a.collectible ? -1 : 1;
+      if (a.channel !== b.channel) return a.channel ? -1 : 1;
+      if (a.owner !== b.owner) return a.owner ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    });
 
     // No cap. Every emote loaded is drawn, because "+340 more — type to
     // search" asked people to remember a name in order to find a picture,
     // which is what a picker is for in the first place.
     const sections = [];
-    if (favs.length) sections.push({ title: '★ Favorites', entries: favs });
+    if (favs.length) sections.push({ title: '★ Favourites', entries: favs });
     ordered.forEach((group) => sections.push({
       // The channel being watched is worth saying so, because it is the one
       // set everyone in the room can see you use.
-      title: FCM.escapeHtml(group.title) + (group.kind === 'current' ? ' <em>· this channel</em>' : ''),
+      title: FCM.escapeHtml(group.title) + (group.channel ? ' <em>· this channel</em>' : ''),
       entries: group.entries,
     }));
 
@@ -509,7 +507,8 @@
     function renderPickerBody(query = popup.querySelector('.fcm-ac-input').value) {
       clearTimeout(searchTimer);
       const q = String(query || '').trim().toLowerCase();
-      const matches = q ? pickerAll.filter((e) => e.lower.includes(q)) : pickerAll;
+      const matches = q ? pickerAll.filter((e) => e.lower.includes(q)
+        || pickerOwner(e, hostPlatform, ctx.hostChannel || '').toLowerCase().includes(q)) : pickerAll;
       // Index by position in AC.items, which is what applyAutocomplete reads.
       AC.items = matches;
 
@@ -536,7 +535,7 @@
         return;
       }
 
-      const sections = FCM.pickerSections(matches, favourites(), hostPlatform, ctx.hostChannel);
+      const sections = FCM.pickerSections(matches, favourites());
 
       body.innerHTML = '';
       fillSections(body, sections, jump);
@@ -558,7 +557,7 @@
       AC.browse = true;
 
       popup.innerHTML = '<div class="fcm-ac-search">'
-        + '<input type="text" class="fcm-ac-input" placeholder="Search emotes…" autocomplete="off">'
+        + '<input type="text" class="fcm-ac-input" placeholder="Emote or channel" aria-label="Search by emote or channel" autocomplete="off">'
         + `<span class="fcm-ac-count"><b>${pickerAll.length}</b> emotes</span>`
         + '<select class="fcm-ac-jump" aria-label="Jump to channel or category">'
         + '<option disabled selected>Jump to channel or category</option></select>'
@@ -570,7 +569,9 @@
       jump.addEventListener('change', () => {
         const heading = popup.querySelectorAll('.fcm-ac-results .fcm-ac-header')[jump.selectedIndex - 1];
         const bar = popup.querySelector('.fcm-ac-search');
-        popup.scrollTop += heading.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        // A sticky heading can be pinned behind the search row. Its grid
+        // keeps the original position even when jumping back up the list.
+        popup.scrollTop = heading.nextElementSibling.offsetTop - heading.offsetHeight - bar.offsetHeight;
       });
       // Keep the selection while focused so repeated arrow keys advance.
       jump.addEventListener('blur', () => { jump.selectedIndex = 0; });
