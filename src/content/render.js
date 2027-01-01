@@ -127,21 +127,24 @@
   };
   FCM.view = view;
 
-  // Bumped whenever an emote store actually gains something, so anything
-  // derived from them — the picker list, the autocomplete index — can cache
-  // against it instead of rebuilding on every keystroke.
+  // Only selectable entries affect the picker, autocomplete and recent bar.
+  // Images learned from chat still belong in the store for message rendering.
   view.emoteVersion = 0;
 
+  function canPick(emote) {
+    return !!emote?.url && !emote.learned && emote.selectable !== false;
+  }
+
+  // Return whether the composer needs to refresh. An empty replacement can
+  // revoke access, while receiving the same catalog again changes nothing.
   FCM.setEmotes = function (platform, kind, store, replace = false) {
     const target = view.emotes[platform] && view.emotes[platform][kind];
-    if (!target || !store) return;
-    // Merge rather than replace: a later call must not drop emotes already
-    // rendered on screen.
+    if (!target || !store) return false;
     let changed = false;
-    // Keep pictures for scrollback, but a fresh native snapshot can revoke use.
     if (replace) Object.keys(target).forEach((name) => {
-      if (!Object.prototype.hasOwnProperty.call(store, name) && target[name].selectable !== false) {
-        target[name].selectable = false;
+      const existing = target[name];
+      if (!Object.prototype.hasOwnProperty.call(store, name) && canPick(existing)) {
+        existing.selectable = false;
         changed = true;
       }
     });
@@ -150,15 +153,11 @@
       const existing = target[name];
       if (!existing) {
         target[name] = incoming;
-        changed = true;
+        if (canPick(incoming)) changed = true;
         return;
       }
-
-      if (!incoming.learned && typeof incoming.selectable === 'boolean'
-        && existing.selectable !== incoming.selectable) {
-        existing.selectable = incoming.selectable;
-        changed = true;
-      }
+      // A message cannot change the ownership or access of a known emote.
+      if (incoming.learned) return;
 
       // A name first seen in a live message is a guess, and the whole record is
       // replaced rather than topped up when the real list arrives. A message
@@ -167,17 +166,24 @@
       // loaded would otherwise stay filed under the channel for the rest of the
       // visit, which in a chat where people are posting them is most of them.
       //
-      // The picture goes with it, which is the one place a later arrival is
-      // allowed to change one. A message names its own emote id, so anybody in
+      // The picture goes with it. A message names its own emote id, so anybody in
       // the room can bind any picture on Kick's CDN to any name by typing it —
       // and keeping that picture under a corrected label would hang a stranger's
       // choice of image under this viewer's own collectibles. Nothing drawn
       // from a guess is worth keeping once the list that knows has spoken.
-      if (existing.learned && !incoming.learned) {
+      // Fresh native responses can resolve a name to a different usable ID.
+      // Keep its image, owner, and outgoing Kick token together.
+      if (existing.learned || (replace && kind === 'native' && canPick(incoming)
+          && existing.url !== incoming.url)) {
         target[name] = { ...incoming };
-        changed = true;
+        if (canPick(incoming)) changed = true;
         return;
       }
+
+      const wasSelectable = canPick(existing);
+      if (typeof incoming.selectable === 'boolean') existing.selectable = incoming.selectable;
+      const selectable = canPick(existing);
+      if (selectable !== wasSelectable) changed = true;
 
       // The same emote arrives more than once, and the first arrival is not the
       // best informed. Emotes come from the cache before the network answers,
@@ -193,11 +199,11 @@
       // is allowed to say so.
       if (incoming.channel && !existing.channel) {
         existing.channel = true;
-        changed = true;
+        if (selectable) changed = true;
       }
       if (incoming.owner && !existing.owner) {
         existing.owner = incoming.owner;
-        changed = true;
+        if (selectable) changed = true;
       }
       // Not `collectible`, for the same reason. It says which set the record
       // being drawn came from, and that is the record already here — a name the
@@ -206,6 +212,7 @@
       // whole section on the strength of one emote.
     });
     if (changed) view.emoteVersion++;
+    return changed;
   };
 
   /**
@@ -422,38 +429,32 @@
     return value;
   };
 
-  /**
-   * An emote by name, from whichever platform has one. The composer can send to
-   * either, so a name is drawn if either side knows it.
-   */
+  function selectableEmote(platform, name) {
+    const sets = view.emotes[platform];
+    const native = sets?.native?.[name];
+    if (canPick(native)) return native;
+    const provider = sets?.thirdparty?.[name];
+    return canPick(provider) ? provider : null;
+  }
+
+  // Match the picker's host preference in a draft. Keep a picture for reading
+  // even if the name is no longer available to send on either platform.
   FCM.findEmote = function (name) {
     if (!name) return null;
+    let chosen = null;
+    let fallback = null;
     for (const platform of FCM.PLATFORMS) {
-      const sets = view.emotes[platform];
-      if (!sets) continue;
-      const hit = sets.native[name] || sets.thirdparty[name];
-      if (hit && hit.url) return hit;
+      const hit = selectableEmote(platform, name);
+      if (hit && (!chosen || FCM.currentSite?.()?.id === platform)) chosen = hit;
+      if (!chosen && !fallback) fallback = lookupEmote(platform, name);
     }
-    return null;
+    return chosen || fallback;
   };
 
-  /**
-   * Which platforms have an emote of this name loaded.
-   *
-   * A different question from findEmote's, which asks what an emote looks like
-   * and stops at the first answer. This one asks whose it is, and a name can be
-   * on one platform, on both, or on neither.
-   */
+  // Only a usable name can constrain a draft's destination.
   FCM.emotePlatforms = function (name) {
     if (!name) return [];
-    return FCM.PLATFORMS.filter((platform) => {
-      const sets = view.emotes[platform];
-      if (!sets) return false;
-      // The same `hit.url` test the two lookups make, and for the same reason:
-      // "constructor" and "toString" are on Object.prototype, not in a store.
-      const hit = sets.native[name] || sets.thirdparty[name];
-      return !!(hit && hit.url);
-    });
+    return FCM.PLATFORMS.filter(platform => selectableEmote(platform, name));
   };
 
   // Return the required destination, null for unrestricted drafts, or

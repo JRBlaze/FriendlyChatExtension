@@ -6,21 +6,24 @@
   const AC_MAX_EMOTES = 30;
   const AC_MAX_MENTIONS = 15;
 
-  // Every emote currently known, de-duplicated by name. Order defines which
-  // store wins when the same name exists in more than one place.
+  // Each usable name appears once. In linked chats prefer the host's picture
+  // and owner. Callers without a host retain the usual platform order.
   //
   // Cached against the store version: autocomplete calls this on every
   // keystroke, and rebuilding a few thousand entries each time was by a wide
   // margin the most expensive thing the composer did.
   let emoteIndex = null;
-  let emoteIndexVersion = -1;
 
-  FCM.allEmoteEntries = function () {
-    if (emoteIndex && emoteIndexVersion === FCM.view.emoteVersion) return emoteIndex;
+  FCM.allEmoteEntries = function (hostPlatform = '') {
+    const version = FCM.view.emoteVersion;
+    if (emoteIndex && emoteIndex.hostPlatform === hostPlatform && emoteIndex.version === version) return emoteIndex.items;
 
     const seen = new Map();
     const items = [];
-    FCM.PLATFORMS.forEach((platform) => {
+    const platforms = FCM.PLATFORMS.includes(hostPlatform)
+      ? [hostPlatform, ...FCM.PLATFORMS.filter(platform => platform !== hostPlatform)]
+      : FCM.PLATFORMS;
+    platforms.forEach((platform) => {
       const sets = FCM.view.emotes[platform];
       if (!sets) return;
       [sets.native, sets.thirdparty].forEach((store) => {
@@ -29,24 +32,17 @@
           if (!emote || !emote.url || emote.selectable === false || emote.learned) return;
           const already = seen.get(name);
           if (already) {
-            // The same name in both stores is one emote listed once, and the
-            // first store to have it decides how it looks. Whose it is, though,
-            // is only ever learnt: the platform's own list and a provider's list
-            // do not both know, so whichever does gets to say.
-            //
-            // Being a collectible is not that kind of fact. It says which set
-            // the record being drawn came from, and the record being drawn is
-            // the first one in — so it is not carried across from a later one.
-            // This map is keyed by bare name across both platforms and Twitch
-            // is walked first, so carrying it meant one shared name marking a
-            // Twitch emote as a Kick collectible, and the picker files a whole
-            // section by that mark.
+            // Only a provider on the same platform can supply missing ownership.
+            // A shared name in linked chats retains the first picture and set.
+            if (already.platform !== platform) return;
+            if (already.owner && emote.owner && already.owner.toLowerCase() !== emote.owner.toLowerCase()) return;
             if (emote.channel) already.channel = true;
             if (emote.owner && !already.owner) already.owner = emote.owner;
             return;
           }
           const entry = {
             type: 'emote',
+            platform,
             name,
             // Folded once here rather than on every keystroke of every search.
             lower: name.toLowerCase(),
@@ -59,9 +55,7 @@
             // by this, so a subscriber sees their channels by name instead of
             // one undifferentiated pile of "Twitch Sub".
             owner: emote.owner || '',
-            // An emote this viewer collected rather than one a channel gave
-            // them. It gets a section of its own at the top of the picker, and
-            // no channel's name on it.
+            // A personal collectible has no channel heading.
             collectible: !!emote.collectible,
           };
           seen.set(name, entry);
@@ -70,8 +64,7 @@
       });
     });
 
-    emoteIndex = items;
-    emoteIndexVersion = FCM.view.emoteVersion;
+    emoteIndex = { hostPlatform, version, items };
     return items;
   };
 
@@ -79,51 +72,65 @@
    * The picker's sections, in the order they are drawn.
    *
    * Lifted out of the panel so it can be asked what it would draw. Everything
-   * it needs is its arguments: the emotes to lay out and the favourites in the
-   * order they were starred. What comes back is `{ title, entries }`, where a
+   * it needs is in the arguments, including the host site and channel.
+   * What comes back is `{ title, entries }`, where a
    * title is already escaped — it carries the "this channel" marker as markup —
    * and an entry is `{ item, index }`, the index being the emote's place in
    * the list handed in, which is what a click reads back.
    */
-  FCM.pickerSections = function (matches, favouriteOrder) {
-    // Grouped by the channel an emote belongs to, and by what kind of emote
-    // it is when no channel owns it. A subscriber to thirty channels had all
-    // of it under one "Twitch Sub" heading, which is a list of every emote
-    // they have rather than an answer to "what can I send here".
-    const groups = new Map();   // lowercased key -> { title, entries }
+  FCM.pickerSections = function (matches, favouriteOrder, hostPlatform, hostChannel = '') {
+    const kick = hostPlatform === 'kick';
+    const watched = hostChannel.toLowerCase();
+    const priority = kick
+      ? ['current', 'collectible', 'global', 'owner', 'source']
+      : ['current', 'owner', 'unlocked', 'global'];
+    priority.push('7TV', 'BTTV', 'FFZ');
+    const groups = new Map();
     const favs = [];
     const order = Array.isArray(favouriteOrder) ? favouriteOrder : [];
 
+    const group = (kind, title) => {
+      // One current channel even when a lookup missed its name. Keep owner
+      // names separate from categories, and prefer display-name capitalization.
+      const key = kind === 'current' ? kind : kind + ':' + title.toLowerCase();
+      let section = groups.get(key);
+      if (!section) {
+        section = { kind, title, entries: [] };
+        groups.set(key, section);
+      } else if (title !== title.toLowerCase() && section.title === section.title.toLowerCase()) {
+        section.title = title;
+      }
+      return section;
+    };
+
     const groupFor = (item) => {
-      // Collectibles belong to the viewer rather than to any channel, so they
-      // are grouped by what they are, and nothing a channel says about them
-      // is read here. Kick's own picker does the same, and somebody who went
-      // and collected an emote wants to find it as a set rather than
-      // scattered through whichever channel it came from. It also keeps one
-      // section at a time as the room you are in: an emote that shares a name
-      // with something in the channel's own set arrives marked both ways.
-      const mine = !!item.collectible;
-      const owner = mine ? '' : (item.owner || '');
-      const title = owner || item.source || 'Emotes';
-      // Keyed case-insensitively: the same channel arrives as a login from
-      // the third-party providers and as a display name from Twitch, and
-      // "jynxzi" and "Jynxzi" are not two channels.
-      const key = title.toLowerCase();
-      let group = groups.get(key);
-      if (!group) {
-        group = {
-          title, owner: !!owner, channel: false, collectible: false, entries: [],
-        };
-        groups.set(key, group);
+      // Provider globals and channel sets share one section per provider.
+      // Classify them before considering ownership or the global suffix.
+      const provider = /^(7TV|BTTV|FFZ)(?: Global)?$/.exec(item.source);
+      if (provider) {
+        const code = provider[1];
+        return group(code, { '7TV': '7TV', BTTV: 'BetterTTV', FFZ: 'FrankerFaceZ' }[code]);
       }
-      if (mine) { group.collectible = true; return group; }
-      // Prefer the spelling that carries capitals, which is the one the
-      // platform shows people.
-      if (owner && title !== title.toLowerCase() && group.title === group.title.toLowerCase()) {
-        group.title = title;
+
+      // A collectible can have acquired a channel flag from a same-name emote.
+      if (item.collectible) return kick
+        ? group('collectible', 'Collectible Emotes') : group('unlocked', 'Unlocked Emotes');
+
+      // Both sides of a linked chat can report a current channel. Only mark
+      // the host's, including sets named for the same channel.
+      const owner = item.owner || '';
+      const onHost = !item.platform || item.platform === hostPlatform;
+      if (onHost && (item.channel || (owner && owner.toLowerCase() === watched))) {
+        return group('current', owner || hostChannel || 'Channel Emotes');
       }
-      if (item.channel) group.channel = true;
-      return group;
+      if (!kick && /^Twitch (Bits|Hype Train|Rewards|Prime)$/.test(item.source)) {
+        return group('unlocked', 'Unlocked Emotes');
+      }
+      if (owner) return group('owner', owner);
+      if (/\bGlobal$/.test(item.source) || item.source === 'Kick Emoji') return group('global', 'Global Emotes');
+      // Keep extra linked sources accessible on Kick. On Twitch an available
+      // personal emote with no resolved owner belongs with the other unlocks.
+      return kick ? group('source', item.source || 'Emotes') : group('unlocked', 'Unlocked Emotes');
     };
 
     matches.forEach((item, index) => {
@@ -137,20 +144,9 @@
     // In the order they were starred, not the order the providers list them.
     favs.sort((a, b) => order.indexOf(a.item.name) - order.indexOf(b.item.name));
 
-    // Collectibles first, then the channel being watched, then the other
-    // channels by name, then everything that belongs to nobody — globals,
-    // Prime, hype train.
-    //
-    // Collectibles lead for the same reason favourites do: it is a short set
-    // this viewer went and earned, it is usable in every channel, and it is
-    // the one section that is about them rather than about where they are.
-    // Kick's own picker puts it first too, straight after recently used.
-    const ordered = [...groups.values()].sort((a, b) => {
-      if (a.collectible !== b.collectible) return a.collectible ? -1 : 1;
-      if (a.channel !== b.channel) return a.channel ? -1 : 1;
-      if (a.owner !== b.owner) return a.owner ? -1 : 1;
-      return a.title.localeCompare(b.title);
-    });
+    const ordered = [...groups.values()].sort((a, b) =>
+      priority.indexOf(a.kind) - priority.indexOf(b.kind)
+      || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
 
     // No cap. Every emote loaded is drawn, because "+340 more — type to
     // search" asked people to remember a name in order to find a picture,
@@ -160,7 +156,7 @@
     ordered.forEach((group) => sections.push({
       // The channel being watched is worth saying so, because it is the one
       // set everyone in the room can see you use.
-      title: FCM.escapeHtml(group.title) + (group.channel ? ' <em>· this channel</em>' : ''),
+      title: FCM.escapeHtml(group.title) + (group.kind === 'current' ? ' <em>· this channel</em>' : ''),
       entries: group.entries,
     }));
 
@@ -296,7 +292,7 @@
    *   person, so the overlay can point the reply at the chat they are in.
    */
   FCM.createCompose = function (ctx) {
-    const { panel, inputEl, feedEl, emoteBtn, toast } = ctx;
+    const { panel, inputEl, feedEl, emoteBtn, gifBtn, toast } = ctx;
     const onReplyTo = ctx.onReplyTo || function () {};
     const onFavourites = ctx.onFavourites || function () {};
     const onModerate = ctx.onModerate || function () {};
@@ -343,6 +339,7 @@
     function closePopup() {
       // A fill still in flight would otherwise write sections into a popup that
       // has been emptied and closed.
+      clearTimeout(searchTimer);
       cancelPickerFill();
       popup.classList.add('fcm-hidden');
       popup.innerHTML = '';
@@ -400,13 +397,13 @@
       // rather than waiting for the round trip through storage.
       FCM.view.settings = { ...FCM.view.settings, favouriteEmotes: list };
       onFavourites(list);
-      if (AC.browse) renderPickerBody(pickerQuery);
+      if (AC.browse) renderPickerBody();
     }
 
     // ── Emote picker ──────────────────────────────────────────────────────────
 
     let pickerAll = [];
-    let pickerQuery = '';
+    let searchTimer = null;
 
     function cellHtml(item, index) {
       const fav = isFavourite(item.name);
@@ -458,7 +455,9 @@
      * one account's subscription emotes are a single section of several
      * thousand and letting it through intact defeats the whole arrangement.
      */
-    function fillSections(body, sections) {
+    function fillSections(body, sections, jump) {
+      jump.hidden = sections.length < 2;
+      jump.disabled = true;
       let si = 0;      // which section
       let ci = 0;      // how far into that section's entries
       let grid = null; // the grid being filled, held across batches
@@ -473,6 +472,9 @@
               `<div class="fcm-ac-header">${section.title} (${section.entries.length})</div>`
               + '<div class="fcm-emote-grid"></div>');
             grid = body.lastElementChild;
+            const option = document.createElement('option');
+            option.textContent = grid.previousElementSibling.textContent;
+            jump.appendChild(option);
           }
           const take = Math.min(section.entries.length - ci, budget - spent);
           grid.insertAdjacentHTML('beforeend', section.entries
@@ -483,7 +485,10 @@
           spent += take;
           if (ci >= section.entries.length) { si++; ci = 0; grid = null; }
         }
-        if (si >= sections.length) return;
+        if (si >= sections.length) {
+          jump.disabled = false;
+          return;
+        }
         // Both, and whichever arrives first does the work — a frame when the
         // page is being drawn, the timer when it is not.
         const next = () => step(PICKER_CHUNK);
@@ -494,8 +499,8 @@
       step(PICKER_FIRST_CHUNK);
     }
 
-    function renderPickerBody(query) {
-      pickerQuery = query || '';
+    function renderPickerBody(query = popup.querySelector('.fcm-ac-input').value) {
+      clearTimeout(searchTimer);
       const q = String(query || '').trim().toLowerCase();
       const matches = q ? pickerAll.filter((e) => e.lower.includes(q)) : pickerAll;
       // Index by position in AC.items, which is what applyAutocomplete reads.
@@ -513,22 +518,29 @@
       // list they were drawn from had already been replaced.
       cancelPickerFill();
 
+      const jump = popup.querySelector('.fcm-ac-jump');
+      jump.length = 1;
+      jump.selectedIndex = 0;
       if (!matches.length) {
-        body.innerHTML = `<div class="fcm-ac-more">No emotes match "${esc(query)}"</div>`;
+        jump.hidden = true;
+        body.innerHTML = !pickerAll.length
+          ? '<div class="fcm-ac-more">No emotes loaded yet</div>'
+          : `<div class="fcm-ac-more">No emotes match "${esc(query)}"</div>`;
         return;
       }
 
-      const sections = FCM.pickerSections(matches, favourites());
+      const sections = FCM.pickerSections(matches, favourites(), hostPlatform, ctx.hostChannel);
 
       body.innerHTML = '';
-      fillSections(body, sections);
+      fillSections(body, sections, jump);
     }
 
     function toggleEmotePicker() {
       if (isOpen() && AC.browse) { closePopup(); inputEl.focus(); return; }
 
-      pickerAll = FCM.allEmoteEntries();
-      if (!pickerAll.length) {
+      ctx.beforeEmotePicker?.();
+      pickerAll = FCM.allEmoteEntries(hostPlatform);
+      if (!pickerAll.length && (!gifBtn || gifBtn.classList.contains('fcm-hidden'))) {
         toast('No emotes loaded yet — connect a chat first');
         return;
       }
@@ -541,19 +553,40 @@
       popup.innerHTML = '<div class="fcm-ac-search">'
         + '<input type="text" class="fcm-ac-input" placeholder="Search emotes…" autocomplete="off">'
         + `<span class="fcm-ac-count"><b>${pickerAll.length}</b> emotes</span>`
+        + '<select class="fcm-ac-jump" aria-label="Jump to channel or category">'
+        + '<option disabled selected>Jump to channel or category</option></select>'
         + '</div><div class="fcm-ac-results"></div>';
 
+      // Jump within the same list, keeping all other groups available above
+      // and below the selected one. The search row stays pinned while browsing.
+      const jump = popup.querySelector('.fcm-ac-jump');
+      jump.addEventListener('change', () => {
+        const heading = popup.querySelectorAll('.fcm-ac-results .fcm-ac-header')[jump.selectedIndex - 1];
+        const bar = popup.querySelector('.fcm-ac-search');
+        popup.scrollTop += heading.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      });
+      // Keep the selection while focused so repeated arrow keys advance.
+      jump.addEventListener('blur', () => { jump.selectedIndex = 0; });
+
+      // Move the existing button so subscription and linked-channel changes
+      // still reach it while this picker is open.
+      if (gifBtn) popup.querySelector('.fcm-ac-search').appendChild(gifBtn);
       renderPickerBody('');
       openPopup();
+      popup.scrollTop = 0;
 
       // Debounced, because each keystroke rebuilds the list and a one-letter
       // query can match thousands. Typing "a" used to cost 200ms a character,
       // which reads as a stuck keyboard.
       const search = popup.querySelector('.fcm-ac-input');
-      let searchTimer = null;
+      const filter = () => {
+        renderPickerBody(search.value);
+        popup.scrollTop = 0;
+      };
       search.addEventListener('input', () => {
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => renderPickerBody(search.value), 110);
+        if (search.value.trim()) searchTimer = setTimeout(filter, 110);
+        else filter();
       });
       search.addEventListener('keydown', (e) => {
         e.stopPropagation();
@@ -605,7 +638,7 @@
         // ever shown. The second group is only sorted when it is actually needed.
         const prefix = [];
         const elsewhere = [];
-        const all = FCM.allEmoteEntries();
+        const all = FCM.allEmoteEntries(hostPlatform);
         for (let i = 0; i < all.length; i++) {
           const at = all[i].lower.indexOf(q);
           if (at === 0) prefix.push(all[i]);
@@ -654,6 +687,9 @@
       // a decision to close the grid.
       if (!items.length) { if (!AC.browse) closePopup(); return; }
 
+      // A delayed search belongs only to the picker that scheduled it.
+      clearTimeout(searchTimer);
+      cancelPickerFill();
       AC.items = items;
       AC.index = 0; // pre-select, so Tab always has something to complete
       AC.trigger = triggerChar;
@@ -681,7 +717,7 @@
     function applyAutocomplete(index) {
       const item = AC.items[index === undefined ? AC.index : index];
       if (!item) return;
-      if (item.type === 'emote' && !FCM.allEmoteEntries().some(current => current.name === item.name && current.url === item.url)) {
+      if (item.type === 'emote' && !FCM.allEmoteEntries(hostPlatform).some(current => current.name === item.name && current.url === item.url)) {
         closePopup();
         return;
       }
@@ -1468,8 +1504,8 @@
       refreshEmotes() {
         if (!isOpen()) return;
         if (AC.browse) {
-          pickerAll = FCM.allEmoteEntries();
-          renderPickerBody(pickerQuery);
+          pickerAll = FCM.allEmoteEntries(hostPlatform);
+          renderPickerBody();
         } else updateAutocomplete();
       },
       isPopupOpen: isOpen,

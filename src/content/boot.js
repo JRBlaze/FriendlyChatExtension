@@ -44,6 +44,7 @@
   let navEpoch = 0;
   let settingsRead = 0;
   let liveWatch = null;
+  let kickCatalog = null;
   // Re-issued after a service-worker restart, which drops every socket.
   const activeJoins = new Map();
 
@@ -173,6 +174,7 @@
       case 'deleteUser': overlay.deleteUser(msg.platform, msg.username); break;
 
       case 'status':
+        if (msg.platform === 'kick' && msg.state === 'idle') kickCatalog = null;
         if (msg.channel) activeJoins.set(msg.platform, msg.channel);
         else if (msg.state === 'idle') activeJoins.delete(msg.platform);
         overlay.setStatus(msg.platform, msg.state, msg.channel, msg.modes);
@@ -424,6 +426,43 @@
     return '';
   }
 
+  // Only personal sets from this chat may supplement a successful catalog.
+  // An enabled native cell never overrules a known lock or changes a code's ID.
+  function addKickPersonal(store, extra) {
+    for (const [name, emote] of Object.entries(extra)) {
+      if (!Object.hasOwn(store, name) && (emote.collectible || (emote.owner && !emote.channel))) {
+        store[name] = emote;
+      }
+    }
+  }
+
+  // The panel can finish mounting after the network response. Re-read it at
+  // picker open, never per message. Preserve the server list separately so a
+  // removed supplement is revoked, and keep the tab's personal data local.
+  function showKickCatalog(request) {
+    const combined = { ...request.store };
+    if (request.allowNative && site.nativeEmoteSets) {
+      const groups = site.nativeEmoteSets(request.slug);
+      const native = FCM.parseKickEmotePayload(groups, request.slug);
+      addKickPersonal(combined, FCM.applyKickEmoteAccess(native, null));
+    }
+    overlay.setEmotes('kick', 'native', combined, true);
+  }
+
+  function beforeEmotePicker() {
+    const request = kickCatalog;
+    if (!request || !request.active()) return;
+    let same = false;
+    try { same = request.sameSession(); } catch (e) { /* unavailable session */ }
+    if (!same) {
+      overlay.setEmotes('kick', 'native', {}, true);
+      // The old account's panel may still be mounted during a sign-in change.
+      fetchKickEmotesFromPage(request.slug, 0, false);
+    } else if (request.store) {
+      showKickCatalog(request);
+    }
+  }
+
   /**
    * Fetches Kick's emote list from the page itself.
    *
@@ -442,77 +481,69 @@
    * worker's jar would hand over. So the worker asks as a stranger and the
    * personal half is fetched from here. See loadKickEmotes in the worker.
    */
-  async function fetchKickEmotesFromPage(channel, loaded) {
+  async function fetchKickEmotesFromPage(channel, loaded, allowNative = true) {
     if (site.id !== 'kick' || !overlay) return;
     const slug = FCM.normalizeChannel(channel || '');
-    if (!slug) return;
+    if (!slug || slug !== currentChannel) return;
     const epoch = navEpoch;
     const already = Number(loaded) || 0;
-
-    // The same bearer the rest of Kick's API is asked with. Signed, the list
-    // also holds this account's collectibles and the sets of the other channels
-    // it subscribes to.
-    //
-    // Asked again unsigned when that comes back with nothing. A session Kick no
-    // longer accepts is answered 401 where a stranger is answered with a list,
-    // and this is the path that runs when the worker got nothing at all — so a
-    // stale cookie would take the picker from a poorer answer to no answer.
-    //
-    // Nothing means nothing, refused or merely empty, which is how the worker
-    // decides it too: a 200 carrying no sets this can read leaves the picker
-    // just as bare as a 401 does.
-    // A request that never lands at all counts as nothing too. Left to throw,
-    // it took the unsigned retry down with it — which is the one thing that
-    // still had a chance of answering.
-    const ask = async (token) => {
+    const requestPort = port;
+    let token;
+    try { token = readCookie('session_token'); } catch (e) { return; }
+    const request = {
+      slug, allowNative: false,
+      active: () => kickCatalog === request && port === requestPort
+        && epoch === navEpoch && site.channelFromUrl() === currentChannel,
+      sameSession: () => readCookie('session_token') === token,
+    };
+    kickCatalog = request;
+    const current = () => request.active() && request.sameSession();
+    const primary = `https://kick.com/emotes/${encodeURIComponent(slug)}`;
+    const channelUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`;
+    const ask = async (url, bearer) => {
       try {
         const headers = { Accept: 'application/json' };
-        if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(`https://kick.com/emotes/${encodeURIComponent(slug)}`, {
-          headers, credentials: 'include',
-        });
+        if (bearer) headers.Authorization = `Bearer ${bearer}`;
+        const res = await fetch(url, { headers, credentials: 'include', redirect: 'error' });
         if (!res.ok) return null;
         const store = FCM.parseKickEmotePayload(await res.json(), slug);
-        if (!Object.keys(store).length) return null;
-        let standing = null;
-        if (token && Object.values(store).some(emote => emote.channel && emote.subscribersOnly)) {
-          try {
-            const status = await fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/me`, {
-              headers, credentials: 'include', redirect: 'error',
-            });
-            if (status.ok) standing = await status.json();
-          } catch (e) { /* unavailable entitlement stays hidden */ }
-        }
-        return FCM.applyKickEmoteAccess(store, standing);
+        return Object.keys(store).length ? store : null;
       } catch (e) {
         return null;
       }
     };
 
     try {
-      const token = readCookie('session_token');
-      // Nothing to add. The worker already has the list a stranger gets, and
-      // with no session here this would fetch the same thing again and hand it
-      // back for a second write of the whole cache.
       if (already && !token) return;
-      const store = (token && await ask(token)) || await ask('');
-      const count = store ? Object.keys(store).length : 0;
-      // The fetch is a real wait and a channel change lands inside it often
-      // enough to matter, so this is one channel's emote list and it must not
-      // be poured into the next channel's picker.
-      if (!count || !overlay || epoch !== navEpoch) return;
-      overlay.setEmotes('kick', 'native', store, true);
-      // Only when this found more than the worker did. The worker may already
-      // have announced a list of its own, and the same line twice over reads as
-      // a bug rather than as the fuller answer arriving.
-      if (count > already) overlay.sys(FCM.kickEmoteCountLine(store));
-      // Sent back to be remembered. When Kick's edge refused the worker this is
-      // the only place the list came from — so the channels that path exists
-      // for were exactly the ones that were never cached, and every visit to
-      // one of them started with an empty picker and emote names rendering as
-      // plain text until the page fetched it again. The worker keeps the
-      // channel's half of what is sent and drops this viewer's own.
-      post({ cmd: 'cacheKickEmotes', channel: slug, store });
+      // A public-looking success may contain the room and even collectibles
+      // while missing every other channel. Try the alternate in that case too.
+      const first = token && await ask(primary, token);
+      let second = null;
+      if (token && current() && (!first || !Object.values(first).some(e => e.owner && !e.channel))) {
+        second = await ask(`${channelUrl}/emotes`, token);
+      }
+      const signed = first || second;
+      const store = signed || (current() && await ask(primary, ''));
+      if (!store || !current()) return;
+      let standing = null;
+      if (signed && Object.values(store).some(e => e.channel && e.subscribersOnly)) {
+        try {
+          const status = await fetch(`${channelUrl}/me`, {
+            headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+            credentials: 'include', redirect: 'error',
+          });
+          if (status.ok) standing = await status.json();
+        } catch (e) { /* unavailable entitlement stays hidden */ }
+        if (!current()) return;
+      }
+      FCM.applyKickEmoteAccess(store, standing);
+      if (first && second) addKickPersonal(store, FCM.applyKickEmoteAccess(second, null));
+      request.allowNative = allowNative && !!signed;
+      request.store = store;
+      showKickCatalog(request);
+      if (Object.keys(store).length > already) overlay.sys(FCM.kickEmoteCountLine(store));
+      const shared = Object.fromEntries(Object.entries(store).filter(([, e]) => FCM.isSharedKickEmote(e)));
+      post({ cmd: 'cacheKickEmotes', channel: slug, store: shared });
     } catch (e) { /* the picker simply has fewer emotes in it */ }
   }
 
@@ -520,6 +551,7 @@
 
   async function mountFor(channel, epoch) {
     overlay = FCM.createOverlay({
+      beforeEmotePicker,
       site,
       channel,
       onCommand: (command) => {
@@ -541,6 +573,7 @@
   }
 
   function unmount() {
+    kickCatalog = null;
     if (overlay) { overlay.destroy(); overlay = null; }
     activeJoins.clear();
     // The render module is loaded once for the page and outlives every overlay

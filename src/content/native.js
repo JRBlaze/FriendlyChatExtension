@@ -232,7 +232,8 @@
     // Kick puts the number inside a button with other content around it, and
     // both sites spell the balance out in the accessible name.
     const label = (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || '';
-    const found = /(\d[\d.,]*\s*[KMB]?)/i.exec(`${text} ${label}`);
+    // A scale suffix must end the word. The B in Bits and K in Kicks are units.
+    const found = /(\d[\d.,]*(?:\s*[KMB]\b)?)/i.exec(`${text} ${label}`);
     return found ? found[1].replace(/\s+/g, '') : '';
   };
 
@@ -265,6 +266,19 @@
     if (!el) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
+  }
+
+  // Use only the source of an image Twitch is already showing. Never
+  // move a page element or copy its markup into the overlay.
+  function twitchIcon(container, selector = 'img') {
+    const img = container?.querySelector(selector);
+    const source = img?.currentSrc || img?.getAttribute('src') || '';
+    return /^https:\/\/static-cdn\.jtvnw\.net\//i.test(source) ? source : '';
+  }
+
+  function available(el) {
+    return onScreen(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true'
+      && el.id !== 'send-message-button' && el.getAttribute('data-a-target') !== 'chat-send-button';
   }
 
   // The same press, for the controls the overlay reaches on its own: the
@@ -474,41 +488,37 @@
        * The balances the page is showing, and which of the site's own controls
        * are there to be driven.
        *
-       * Whether a control *exists* is reported separately from whatever it
-       * displays, because the two do not always go together. Kick's Kicks
-       * button reads "Get KICKs" and carries no number at all — it is still a
-       * way in, and hiding it because there was nothing to count was why it
-       * never appeared.
+       * Keep controls and values separate. An available gift menu
+       * need not show a number, and an unclickable readout in a menu
+       * does not make a second gift control.
        */
       stats() {
-        const c = controls();
-        if (!c) {
-          return {
-            points: '', bits: '', hasPoints: false, hasBits: false,
-            canClaim: false, claimNamed: false, hasMenu: false, hasGifs: false,
-            hasDrops: false,
-          };
-        }
-        const hasPoints = onScreen(c.pointsValue) || onScreen(c.openBalances);
-        const hasBits = onScreen(c.bitsValue) || onScreen(c.cheer);
+        const c = controls() || {};
+        const twitch = site.id === 'twitch';
+        const rewards = available(c.openBalances);
+        const hasBits = twitch ? rewards && onScreen(c.bitsValue) : available(c.sendKick);
+        const hasPoints = rewards && (!hasBits || onScreen(c.pointsValue));
+        const hasIdentity = available(c.chatIdentity);
+        const hasSettings = available(c.chatSettings);
+        const hasCheer = twitch && available(c.cheer);
+        const canClaim = available(c.claim);
         return {
           points: FCM.readNativeBalance(c.pointsValue),
           bits: FCM.readNativeBalance(c.bitsValue),
           hasPoints,
           hasBits,
-          canClaim: onScreen(c.claim),
-          // Whether the site named that control or the adapter guessed at it.
-          // Only a named one is pressed without being asked.
-          claimNamed: onScreen(c.claim) && c.claimNamed !== false,
-          hasIdentity: onScreen(c.chatIdentity),
-          // Whether the site is drawing a drops control. There is no value to
-          // go with it — see the adapter — so this is reported on its own, and
-          // the answer is the same question every other control here is asked:
-          // is it on screen, underneath the panel, right now.
-          hasDrops: onScreen(c.drops),
-          // The site's own emote picker, which is where its GIF keyboard lives.
+          canClaim,
+          claimNamed: canClaim && c.claimNamed !== false,
+          hasIdentity,
+          hasSettings,
+          hasCheer,
+          identityIcon: twitch && hasIdentity ? twitchIcon(c.chatIdentity) : '',
+          pointsIcon: twitch && hasPoints
+            ? twitchIcon(c.openBalances, 'img[src*="/channel-points-icons/"]') || twitchIcon(c.pointsValue?.parentElement)
+            : '',
+          hasDrops: twitch && available(c.drops),
           hasGifs: onScreen(c.gifPicker),
-          hasMenu: hasPoints || hasBits || onScreen(c.chatIdentity),
+          hasMenu: hasPoints || hasBits || hasIdentity || hasSettings || hasCheer,
         };
       },
 
@@ -518,18 +528,27 @@
        * token that could, and standing between a viewer and their balance is
        * not a thing to get subtly wrong.
        *
-       * @param {'points'|'bits'|'claim'|'identity'|'drops'} kind
+       * @param {'points'|'bits'|'cheer'|'settings'|'claim'|'identity'|'drops'} kind
        * @returns {boolean} whether there was a control to click
        */
       activate(kind) {
         const c = controls();
         if (!c) return false;
-        const el = kind === 'claim' ? c.claim
-          : kind === 'identity' ? c.chatIdentity
-            : kind === 'drops' ? c.drops
-              : kind === 'bits' ? (c.cheer || c.openBalances)
-                : (c.openBalances || c.cheer);
-        if (!onScreen(el)) return false;
+        // Re-resolve on each click. A vanished menu must never fall back
+        // to a different action, especially Cheer or a paid gift.
+        const twitch = site.id === 'twitch';
+        let el;
+        switch (kind) {
+          case 'points': el = c.openBalances; break;
+          case 'bits': el = twitch ? c.openBalances : c.sendKick; break;
+          case 'cheer': el = twitch && c.cheer; break;
+          case 'settings': el = c.chatSettings; break;
+          case 'claim': el = c.claim; break;
+          case 'identity': el = c.chatIdentity; break;
+          case 'drops': el = twitch && c.drops; break;
+          default: return false;
+        }
+        if (!available(el)) return false;
         try { press(el); } catch (e) { return false; }
         return true;
       },

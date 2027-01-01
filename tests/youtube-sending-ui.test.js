@@ -12,6 +12,7 @@ function fixture(options = {}) {
   const nodes = new Map(), storage = options.storage || {}, writes = [], commands = [], messages = [], nativeSends = [], youtubeSends = [], accessSetups = [], accessCloses = [];
   const elements = [], popups = [], nativeCardQueries = [], nativeVisibility = [], recentRecords = [], recentHooks = [];
   const nativeActions = [];
+  let pickerCloses = 0;
   const blobUrls = [], revokedUrls = [];
   const listeners = new Map(), timers = [], youtubeIdentities = [];
   let youtubeHooks, composeHooks, api;
@@ -113,7 +114,7 @@ function fixture(options = {}) {
     createNativeBridge: () => ({ release() {},
       cards(includeHighlights) { nativeCardQueries.push(includeHighlights); return options.nativeCards || null; },
       setNativeHidden(hide, exemptions) { nativeVisibility.push({ hide, exemptions }); },
-      dialogOver() {}, coveringChat() {}, expectMenu() {}, activate(kind) { nativeActions.push(kind); return options.activateResult !== false; },
+      dialogOver() {}, dialogStillOpen() { return false; }, coveringChat() {}, expectMenu() {}, activate(kind) { nativeActions.push(kind); return options.activateResult !== false; },
       stats: () => options.readNativeStats ? options.readNativeStats() : options.nativeStats || {} }),
     createNativeEventWatcher: () => ({ start() {}, stop() {} }), createFeed: () => feed,
     createMentionSound: options.sound ? hooks => { options.soundHooks = hooks; return options.sound; } : undefined,
@@ -125,7 +126,7 @@ function fixture(options = {}) {
     setViewSettings() {}, setMentionAccounts(accounts) { options.onMentionAccounts?.(accounts); }, watchSiteTheme: () => ({ current: () => 'dark', stop() {} }),
     createRecentEmotes: hooks => { recentHooks.push(hooks); return { record(text, platforms) { recentRecords.push({ text, platforms: Array.from(platforms) }); }, refresh() {}, destroy() {} }; },
     setEmotes(...args) { options.onEmotes?.(...args); },
-    createCompose: hooks => { composeHooks = hooks; return { closeAll() {}, handleKey: () => !!options.autocomplete, refreshEmotes: options.refreshEmotes }; },
+    createCompose: hooks => { composeHooks = hooks; return { closeAll() { pickerCloses++; }, handleKey: () => !!options.autocomplete, refreshEmotes: options.refreshEmotes }; },
     view: { emotes: { kick: { native: {} } } },
     sendViaNativeComposer: async (site, text) => { nativeSends.push(text); return options.nativeResult || { ok: true }; },
     resetPlatformView() {},
@@ -143,7 +144,7 @@ function fixture(options = {}) {
   vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file });
   const site = { id: options.platform || 'twitch', channelFromUrl: () => options.channel || 'example',
     chatContainer: () => options.chatRect ? { getBoundingClientRect: () => options.chatRect } : null };
-  api = FCM.createOverlay({ site, channel: options.channel || 'example', onCommand(command) {
+  api = FCM.createOverlay({ site, beforeEmotePicker: options.beforeEmotePicker, channel: options.channel || 'example', onCommand(command) {
     commands.push(command);
     if (command.cmd === 'send') queueMicrotask(() => api.sendResult(command.id,
       options.apiMissing ? {} : Object.fromEntries(command.targets.map(platform => [platform, options.apiResults?.[platform] || options.apiResult || { ok: true }]))));
@@ -155,6 +156,8 @@ function fixture(options = {}) {
   return { api, FCM, options, nodes, timers, youtubeIdentities, storage, writes, commands, messages, nativeSends, youtubeSends, nativeActions, accessSetups, accessCloses, target,
     document, window, popups, blobUrls, revokedUrls, element, nativeCardQueries, nativeVisibility, recentRecords, recentHooks, host: elements.find(node => node.id === 'friendly-chat-merge-host'),
     popout: (shiftKey = false) => nodes.get('.fcm-actions [data-act="popout"]').fire('click', { shiftKey }),
+    beforeEmotePicker: () => composeHooks.beforeEmotePicker,
+    gifButton: () => composeHooks.gifBtn, pickerCloses: () => pickerCloses,
     input: nodes.get('.fcm-input'), button: nodes.get('.fcm-send'), state: value => youtubeHooks.onSendState(value),
     select: platform => target(platform).fire('click'), ready: () => youtubeHooks.onSendState(READY),
     suggestions: count => youtubeHooks.onSuggestionsChange(count),
@@ -629,7 +632,6 @@ async function playbackPerformanceChecks() {
     fallback.api.destroy();
   }
   // Exercise the existing bar's combinations as well as its shared snapshot.
-  // YouTube metadata checks the label fallback for an adapter without native labels.
   for (const platform of ['kick', 'twitch', 'youtube']) {
     let tick;
     const stats = {};
@@ -643,7 +645,7 @@ async function playbackPerformanceChecks() {
       stats.claimNamed = true;
       tick();
       stats.points = '12'; stats.bits = '24'; tick();
-      for (const button of [...f.nodes.get('.fcm-native').children]) await button.fire('click');
+      for (const button of f.nodes.get('.fcm-native').children) if (!button.hidden) await button.fire('click');
     }
     f.api.applyStoredSettings({ ...f.FCM.DEFAULT_SETTINGS, theme: 'dark', showNativeStats: false, autoClaimBonus: false });
     tick();
@@ -653,7 +655,133 @@ async function playbackPerformanceChecks() {
   console.log('Playback placement and per-tick native-control regressions passed.');
 }
 
+async function platformFooterChecks() {
+  for (const platform of ['twitch', 'kick']) {
+    let tick;
+    const twitch = platform === 'twitch';
+    const stats = { hasPoints: true, points: '17.3K', hasBits: true, bits: '0',
+      hasIdentity: true, hasSettings: true, hasCheer: twitch, hasDrops: twitch, hasGifs: true };
+    const f = fixture({ platform, nativeStats: stats, settings: { autoOpen: true },
+      onInterval(fn, ms) { if (ms === 500) tick = fn; } });
+    let opened = 0;
+    f.FCM.gifButtonState = () => ({ show: true, tier: 2, title: 'Open GIFs' });
+    f.FCM.openNativeGifKeyboard = async () => { opened++; return { ok: true }; };
+    await f.api.mount();
+    const buttons = selector => f.nodes.get(selector).children.filter(node => node.dataset.kind && !node.hidden);
+    const row = () => buttons('.fcm-composer-row');
+    const balances = () => buttons('.fcm-native');
+    const footer = () => buttons('.fcm-footer');
+    const kinds = nodes => nodes.map(node => node.dataset.kind);
+    assert.equal(f.input.placeholder, 'Send a message');
+    assert.deepEqual(kinds(row()), twitch ? ['identity', 'cheer'] : ['identity']);
+    assert.deepEqual(kinds(balances()), twitch ? ['bits', 'points', 'drops'] : ['points', 'bits']);
+    assert.deepEqual(kinds(footer()), ['settings']);
+    const currency = balances().find(btn => btn.dataset.kind === 'bits');
+    const points = balances().find(btn => btn.dataset.kind === 'points');
+    assert.match(currency.title, twitch ? /Power-ups & Rewards/ : /Send KICKs/);
+    assert.match(currency['aria-label'], /0/);
+    assert.ok(currency.children.some(el => el.textContent === '0'), 'zero is a real balance');
+    assert.match(points.title, /Channel Points/);
+    f.input.value = 'Draft';
+    const controls = [...row(), ...balances(), ...footer()];
+    for (const button of controls) {
+      assert.equal(button['aria-label'], button.title);
+      assert.match(button.innerHTML, /<svg/);
+      assert.doesNotMatch(button.innerHTML, /Channel Points|Chat Identity|Bits|Kicks|Drops|Settings/);
+      await button.fire('click');
+    }
+    assert.deepEqual(f.nativeActions, kinds(controls));
+    assert.equal(f.input.value, 'Draft');
+    assert.equal(f.commands.filter(cmd => cmd.cmd === 'send').length, 0);
+    assert.deepEqual(f.nativeSends, []);
+    assert.equal(f.gifButton().title, 'Open GIFs');
+    if (twitch) {
+      await f.gifButton().fire('click');
+      assert.equal(opened, 1, 'picker GIF control still opens the native keyboard');
+      assert.equal(f.pickerCloses(), 1);
+      assert.equal(f.input.value, 'Draft');
+      stats.identityIcon = 'https://static-cdn.jtvnw.net/badges/v1/badge/1';
+      stats.pointsIcon = 'https://static-cdn.jtvnw.net/channel-points-icons/test.png';
+      tick();
+      const badge = row()[0].children.find(node => node.tagName === 'IMG');
+      assert.equal(badge.src, stats.identityIcon);
+      assert.equal(badge.referrerPolicy, 'no-referrer');
+      assert.equal(points.children.find(node => node.tagName === 'IMG').src, stats.pointsIcon);
+      await badge.fire('error');
+      assert.equal(badge.isConnected, false, 'broken artwork leaves the default icon');
+      stats.pointsIcon = '';
+      stats.identityIcon = '';
+      tick();
+      assert.ok(!points.children.some(node => node.tagName === 'IMG'));
+    }
+    if (!twitch) {
+      // Keep the Kicks slot stable when Kick temporarily removes the
+      // menu, sends a separate readout, or omits the zero balance.
+      for (const [hasBits, bits, expected] of [
+        [false, '0', '0'], [false, '42', '42'], [false, '', '0'],
+        [true, '', '0'], [true, '12', '12'], [true, '0', '0'],
+      ]) {
+        Object.assign(stats, { hasBits, bits });
+        tick();
+        assert.deepEqual(kinds(balances()), ['points', 'bits']);
+        assert.equal(balances()[1], currency, 'same button survives native changes');
+        assert.ok(!currency.disabled, 'Send KICKs stays clickable regardless of balance or the last menu snapshot');
+        const count = f.nativeActions.length;
+        await currency.fire('click');
+        assert.deepEqual(f.nativeActions.slice(count), ['bits'], 'every click looks up the Kick menu once');
+        assert.ok(currency.children.some(el => el.textContent === expected));
+        assert.equal(currency.title.includes('balance unavailable'), !bits);
+        assert.equal(currency.title, currency['aria-label']);
+      }
+      stats.hasPoints = false;
+      stats.hasBits = false;
+      delete stats.bits;
+      tick();
+      assert.deepEqual(kinds(balances()), ['bits'], 'Kicks remains even without native controls');
+      assert.ok(currency.children.some(el => el.textContent === '0'));
+      assert.ok(!currency.disabled);
+      f.options.activateResult = false;
+      await currency.fire('click');
+      assert.match(f.nodes.get('.fcm-toast').textContent, /Send KICKs.*unavailable/);
+      assert.equal(f.input.value, 'Draft');
+      f.options.activateResult = true;
+      await currency.fire('click');
+      assert.deepEqual(f.nativeActions.slice(-2), ['bits', 'bits'], 'a failed lookup leaves the shortcut ready');
+      stats.hasPoints = stats.hasBits = true;
+    }
+    stats.hasDrops = false;
+    stats.canClaim = true;
+    stats.bits = '15';
+    stats.points = '';
+    tick();
+    assert.equal(currency, balances().find(btn => btn.dataset.kind === 'bits'), 'refresh keeps keyboard focus');
+    assert.match(currency.title, /15/);
+    assert.doesNotMatch(points.title, /17.3K/);
+    assert.deepEqual(kinds(balances()), twitch ? ['bits', 'points', 'claim'] : ['points', 'bits', 'claim']);
+    await balances().at(-1).fire('click');
+    assert.equal(f.nativeActions.at(-1), 'claim');
+    f.api.applyStoredSettings({ ...f.FCM.DEFAULT_SETTINGS, showNativeStats: false, autoClaimBonus: false });
+    tick();
+    assert.deepEqual(kinds(balances()), []);
+    assert.doesNotMatch(currency.title, /15/, 'hidden balances also clear their accessible labels');
+    assert.ok(!currency.children.some(el => el.textContent === '15'), 'hidden controls do not keep balance text');
+    assert.deepEqual(kinds(footer()), ['settings']);
+    assert.equal(row()[0].dataset.kind, 'identity');
+    stats.hasSettings = stats.hasIdentity = stats.hasCheer = false;
+    tick();
+    assert.deepEqual(footer(), []);
+    assert.deepEqual(row(), []);
+    f.api.destroy();
+  }
+}
+
 async function run() {
+  await platformFooterChecks();
+  const reader = () => {};
+  const kick = fixture({ platform: 'kick', beforeEmotePicker: reader });
+  await kick.api.mount();
+  assert.equal(kick.beforeEmotePicker(), reader, 'the Kick tab supplies its own emote reader to the composer');
+  kick.api.destroy();
   assert.match(fs.readFileSync(path.join(ROOT, 'src/content/overlay.js'), 'utf8'),
     /class="fcm-input"[^>]*spellcheck="true"/,
     'issue #83: the editable composer explicitly enables browser spelling suggestions');

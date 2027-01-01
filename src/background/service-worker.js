@@ -702,34 +702,21 @@ async function loadSubscription(session, platform, generation) {
 }
 
 /**
- * Loads the Twitch emotes this viewer may use, and does it again whenever
- * something new is learnt.
- *
- * It runs on join, again when Twitch says which channel this is, and again when
- * USERSTATE lists the account's emote sets — because those three facts arrive
- * separately and each unlocks a different part of the answer. Sending a partial
- * store more than once is safe: the view merges emotes rather than replacing
- * them, so each pass adds and nothing is ever lost.
+ * Load account emotes on join and when ROOMSTATE or USERSTATE adds context.
+ * These events can come together. Keep just the latest queued request because
+ * each pass reads the current room and IRC sets when it starts. A new event
+ * during a running request still schedules a follow-up.
  */
 async function loadTwitchEmotes(session, platform, generation) {
   const conn = session.conns[platform];
   if (!conn || platform !== 'twitch') return;
   const sink = makeSink(session, platform, generation);
-  // One at a time, per connection.
-  //
-  // All three triggers land within a few milliseconds of a join, so all three
-  // passes used to run at once: three times the Helix requests on every channel
-  // change, against a bucket shared with everything else the account does. And
-  // the pass started before Twitch had listed the account's emote sets builds a
-  // strictly smaller store than the one started after — so when it finished
-  // last it overwrote the bigger answer in the cache, and the next visit opened
-  // with fewer emotes than the last one had already found.
-  //
-  // Queued rather than dropped, because each pass knows something the one
-  // before it did not.
-  conn.emoteChain = (conn.emoteChain || Promise.resolve())
+  const pending = (conn.emoteChain || Promise.resolve())
     .catch(() => {})
-    .then(() => loadTwitchEmotesNow(session, platform, generation, sink));
+    .then(() => {
+      if (conn.emoteChain === pending) return loadTwitchEmotesNow(session, platform, generation, sink);
+    });
+  conn.emoteChain = pending;
   return conn.emoteChain;
 }
 
@@ -756,6 +743,7 @@ async function loadTwitchEmotesNow(session, platform, generation, sink) {
     userId: record && record.userId,
     broadcasterId: conn.roomId,
     setIds: conn.emoteSets,
+    current: sink.current,
   });
 
   if (!sink.current()) return;

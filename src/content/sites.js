@@ -121,6 +121,18 @@
     return byIcon(/^IdentityBadge$/i) || identityIn(footer);
   }
 
+  // The player and account menus have their own gears. Only look inside
+  // chat, and never infer settings from the last button in a row.
+  function settingsInFooter(footer) {
+    return firstIn(footer, [
+      'button[data-a-target="chat-settings"]',
+      'button[data-testid="chat-settings-button"]',
+      'button[data-testid="chat-settings"]',
+      'button[aria-label="chat settings" i]',
+      'button[title="chat settings" i]',
+    ]);
+  }
+
   function identityIn(scope, extraSelectors) {
     if (!scope) return null;
     const named = firstIn(scope, [
@@ -605,45 +617,50 @@
       ]);
       const bar = this.nativeFooter();
       // The whole composer row, which holds the badge carousel as well as the
-      // buttons container. Wider than `bar` deliberately, and only used for the
-      // identity lookup below, which asks for named controls.
+      // buttons container. Named controls can live in either part.
       const inputRow = firstReal(['.chat-input', '[class*="chat-input"]']);
-      const scope = summary || bar;
-      // "Whichever button is there" is only safe inside the points summary. The
-      // wider buttons container also holds the emote picker and Send, and a
-      // rewards chip that clicked Send would be a great deal worse than one
-      // that did nothing.
-      const openBalances = firstIn(scope, [
+      const scope = summary || bar || inputRow;
+      const pointsValue = firstIn(scope, [
+        '[data-test-selector="copo-balance-string"]',
+        '[data-test-selector*="points-balance" i]',
+      ]);
+      const bitsValue = firstIn(scope, [
+        '[data-test-selector="bits-balance-string"]',
+        '[data-test-selector*="bits-balance" i]',
+      ]);
+      // Both amounts open Power-ups & Rewards. A nearby Cheer, bonus,
+      // settings or send button is never a substitute for that opener.
+      const openBalances = clickableStrict(pointsValue) || clickableStrict(bitsValue) || firstIn(scope, [
         'button[aria-label*="balance" i]',
-        'button[aria-label*="points" i]',
+        'button[aria-label="channel points" i]',
+        'button[aria-label*="power-ups" i]',
+        'button[aria-label="rewards" i]',
         'button[data-test-selector*="points" i]',
-      ].concat(summary ? ['button'] : []));
-      // The bonus chest only exists while there is a bonus waiting, so it is
-      // looked for by name first and then, if Twitch has renamed it again, as
-      // whichever other button the summary has grown.
+      ]);
       const named = firstIn(bar || summary, [
         'button[aria-label*="claim" i]',
         'button[data-test-selector*="claim" i]',
       ]);
-      const spare = summary
-        ? Array.from(summary.querySelectorAll('button'))
-          .find((b) => b !== openBalances && b.getBoundingClientRect().height > 0)
-        : null;
+      // Allow a manual claim for an unlabelled bonus icon. A spare
+      // button in the summary can also be Cheer or Drops.
+      const bonus = firstIn(summary, ['.claimable-bonus__icon', '.claimable-bonus__icon-parent']);
+      const claim = named || clickableStrict(bonus);
+      const cheerSelectors = ['button[data-a-target="bits-button"]', 'button[aria-label="Cheer" i]'];
+      const badgeSelectors = [
+        'button[data-a-target="chat-badge-carousel-badge-icon"]',
+        'button[data-a-target*="badge-carousel" i]',
+        '[data-a-target="chat-badge-carousel"] button',
+        '.chat-input__badge-carousel button',
+        'button[aria-label*="badgecarousel" i]',
+      ];
 
       return {
-        pointsValue: firstIn(scope, [
-          '[data-test-selector="copo-balance-string"]',
-          '[data-test-selector*="points-balance" i]',
-        ]),
-        bitsValue: firstIn(scope, [
-          '[data-test-selector="bits-balance-string"]',
-          '[data-test-selector*="bits-balance" i]',
-        ]),
-        openBalances,
-        cheer: firstMatch([
-          'button[data-a-target="bits-button"]',
-          'button[aria-label="Cheer"]',
-        ]),
+        pointsValue,
+        bitsValue,
+        openBalances: openBalances === claim ? null : openBalances,
+        chatSettings: settingsInFooter(inputRow) || settingsInFooter(bar),
+        cheer: firstIn(inputRow, cheerSelectors) || firstIn(bar, cheerSelectors)
+          || firstMatch(['button[data-a-target="bits-button"]']),
         // Twitch's drops crate, at the foot of its own chat.
         //
         // There is nothing to read off this one. Twitch draws the button only
@@ -657,14 +674,12 @@
         // `data-a-target="drops-button"` and an accessible name of "Drops", and
         // sits in the same buttons container as Cheer and the emote picker.
         //
-        // Named matches only, and no "whichever button is spare" fallback of the
-        // kind the points summary gets. That container also holds the gear, the
+        // Named matches only. That container also holds the gear, the
         // emote picker and Send, and a drops chip that pressed one of those
         // would be worse than no chip at all — so this control either says what
         // it is or is not offered.
         //
-        // Scoped to the footer, unlike Cheer above, and for a reason Cheer does
-        // not have: the channel page carries `a[data-a-target="DropsEnabled"]`
+        // Scoped to the footer: the channel page carries `a[data-a-target="DropsEnabled"]`
         // as well — the tag under the stream — so a loose match on the word
         // "drops" asked of the whole document finds that link, and a chip that
         // followed it would navigate out of the stream the viewer is watching.
@@ -676,32 +691,11 @@
           'button[aria-label="Drops"]',
           'button[aria-label*="drops" i]',
         ]) || firstMatch(['button[data-a-target="drops-button"]']),
-        claim: named || spare || null,
-        // Whether that came from Twitch's own words or from a guess. The guess
-        // is "whichever other button the summary has grown", which is fair to
-        // offer someone and not fair to press on their behalf.
+        claim,
         claimNamed: !!named,
-        // Twitch calls this the badge carousel, and that is the only name it
-        // has: the button carries `chat-badge-carousel-badge-icon` and an
-        // accessible name of "ChatBadgeCarousel", and the word identity appears
-        // nowhere on it. Searching for the word found nothing, which is why the
-        // chip never appeared.
-        //
-        // It also sits in the chat input row rather than in the buttons
-        // container with Cheer, the emote picker, the balances, the settings
-        // gear and Send — which was the only place this looked. Both halves had
-        // to be wrong for it to work, and both were.
-        //
-        // Verified against a signed-in channel page: the wrapper is
-        // `div[data-a-target="chat-badge-carousel"]`, so the button is asked for
-        // by name first and reached through the wrapper second.
-        chatIdentity: identityIn(inputRow || bar || summary, [
-          'button[data-a-target="chat-badge-carousel-badge-icon"]',
-          'button[data-a-target*="badge-carousel" i]',
-          '[data-a-target="chat-badge-carousel"] button',
-          '.chat-input__badge-carousel button',
-          'button[aria-label*="badgecarousel" i]',
-        ]),
+        // Twitch calls the chat identity button a badge carousel. It may
+        // be next to the editor or in a separate group beside the balances.
+        chatIdentity: identityIn(inputRow, badgeSelectors) || identityIn(bar, badgeSelectors),
         gifPicker: this.emotePickerButton(),
       };
     },
@@ -849,6 +843,58 @@
     emotePickerButton() { return null; },
     gifTab() { return null; },
 
+    // Kick keeps the picker mounted and inert at zero height when closed.
+    // Its enabled buttons can confirm personal sets missing from the API.
+    // Leave the watched channel's entitlement and the public sets to the API.
+    nativeEmoteSets(channel) {
+      const room = FCM.normalizeChannel(channel);
+      if (!room || room !== this.channelFromUrl()) return [];
+      const panels = Array.from(document.querySelectorAll('#chat-emotes-picker-panel')).filter(panel => {
+        const r = panel.getBoundingClientRect();
+        return !panel.closest('[hidden]') && r.width > 0 && r.right > 0 && r.left < window.innerWidth
+          && r.bottom >= 0 && r.top < window.innerHeight;
+      });
+      if (panels.length !== 1) return [];
+
+      const sectionSelector = 'div[id^="emote-picker-section-"]';
+      const sets = new Map(), names = new Set(), ids = new Set();
+      let matchedRoom = false;
+      for (const section of panels[0].querySelectorAll(sectionSelector)) {
+        const slug = section.id.slice('emote-picker-section-'.length);
+        const key = slug.toLowerCase();
+        if (/^(?:recent|frequently[-_]used|favou?rites?|globals?|emojis?|emotes?)$/.test(key)) continue;
+        const collectible = key === 'collectibles';
+        if (!collectible && (!/^[a-z0-9_-]{2,30}$/.test(key) || FCM.KICK_RESERVED.has(key) || slug in Object.prototype)) continue;
+        const heading = section.querySelector(':scope > span')?.textContent.trim();
+        if (!heading || heading.toLowerCase() !== key) continue;
+
+        // An old room's picker may include the new room as a subscription.
+        // The first channel section has to be the room currently on screen.
+        if (!collectible && !matchedRoom) {
+          if (key !== room) return [];
+          matchedRoom = true;
+          continue;
+        }
+        if (key === room) return [];
+        for (const image of section.querySelectorAll('button[data-state] > img[alt][src]')) {
+          const button = image.parentElement;
+          if (button.closest(sectionSelector) !== section
+              || button.closest(':disabled,[aria-disabled="true" i],[data-disabled]:not([data-disabled="false"]),'
+                + '[data-locked]:not([data-locked="false"]),[data-state="locked" i],.locked,[hidden]')
+              || button.querySelector('[data-ds-icon="Lock" i],[data-ds-icon="LockClosed" i]')) continue;
+          const name = image.getAttribute('alt');
+          if (!/^[a-z0-9_-]{1,100}$/i.test(name) || name in Object.prototype || names.has(name)) continue;
+          const match = /^https:\/\/files\.kick\.com\/emotes\/(\d+)\/fullsize$/.exec(image.getAttribute('src'));
+          if (!match || ids.has(match[1])) continue;
+          names.add(name);
+          ids.add(match[1]);
+          if (!sets.has(key)) sets.set(key, collectible ? { id: 'Collectibles', emotes: [] } : { slug: heading, emotes: [] });
+          sets.get(key).emotes.push({ id: match[1], name });
+        }
+      }
+      return matchedRoom ? [...sets.values()] : [];
+    },
+
     channelFromUrl() {
       if (location.hostname === 'dashboard.kick.com' && !/^\/stream\/?$/.test(location.pathname)) return null;
       const parts = location.pathname.split('/').filter(Boolean);
@@ -943,12 +989,8 @@
     },
 
     /**
-     * Kick's footer carries the Kicks and rewards buttons, but — unlike
-     * Twitch — it labels nothing with a test selector, and the classes are
-     * generated Tailwind. So the search goes by accessible name, which is the
-     * one thing a control that has to be usable cannot drop. Where nothing
-     * matches, the overlay simply shows no balances rather than guessing at a
-     * button and sending a click somewhere unintended.
+     * Kick renders two copies of its chat. Scope all control discovery to
+     * the visible footer before checking test ids, labels or icon names.
      */
     nativeFooter() {
       return firstReal([
@@ -970,23 +1012,12 @@
 
       // Kick's icons are the one thing in its footer that carries a stable
       // name — everything else is generated Tailwind with no label at all.
-      const byIcon = (pattern, skip) => {
-        for (const icon of footer.querySelectorAll('[data-ds-icon]')) {
+      const icons = footer.querySelectorAll('[data-ds-icon]');
+      const byIcon = (pattern) => {
+        for (const icon of icons) {
           if (!pattern.test(icon.getAttribute('data-ds-icon') || '')) continue;
           const btn = icon.closest('button');
-          if (btn && btn !== skip && !isSend(btn)) return btn;
-        }
-        return null;
-      };
-
-      // Last resort, and safe as a last resort precisely because of what it
-      // matches: a footer button whose entire visible text is a number is a
-      // balance and nothing else. Anything that does something — send, emotes,
-      // settings — either says so or shows only an icon.
-      const byNumber = (skip) => {
-        for (const btn of footer.querySelectorAll('button')) {
-          if (isSend(btn) || btn === skip) continue;
-          if (FCM.looksLikeBalance(btn.textContent)) return btn;
+          if (btn && !isSend(btn)) return btn;
         }
         return null;
       };
@@ -1005,49 +1036,96 @@
         'button[title*="reward" i]',
       ]) || byIcon(/point|reward|trophy|bubble/i);
 
-      // The Kicks control at the foot of Kick's chat is the balance itself
-      // wrapped in a button — the little "K 0" — and pressing it opens the gift
-      // shop. "Get KICKs" is a separate link that opens a page for buying them,
-      // and preferring it sent people to the till instead of the shop, so it is
-      // now only ever a last resort.
-      //
-      // There can be more than one balance readout on screen at once, because
-      // the gift shop shows one of its own. The one wrapped in a button is the
-      // control; the loose one is a label.
-      const notPoints = (el) => (el && el !== points ? el : null);
-      let kicksValue = null;
-      let kicksButton = null;
-      footer.querySelectorAll('[data-testid="kicks-balance"],[data-testid*="kicks-balance" i]')
-        .forEach((el) => {
-          if (kicksButton) return;
-          const btn = clickableStrict(el);
-          if (btn && !isSend(btn)) { kicksValue = el; kicksButton = btn; return; }
-          if (!kicksValue) kicksValue = el;
-        });
+      const claim = clickable(firstIn(footer, [
+        'button[aria-label*="claim" i]',
+        'button[title*="claim" i]',
+      ]));
+      // A button labelled "Claim channel points" can match both searches.
+      const pointsCandidate = clickable(points);
+      const pointsButton = pointsCandidate === claim || isSend(pointsCandidate) ? null : pointsCandidate;
 
-      kicksButton = kicksButton
-        || notPoints(firstIn(footer, [
-          'button[aria-label*="kicks" i]',
-          'button[title*="kicks" i]',
-        ]))
-        || notPoints(byIcon(/^kicks?$/i, points))
-        || notPoints(byIcon(/kick|spark|gift/i, points))
-        || notPoints(clickable(firstIn(footer, ['[data-testid="get-kicks"]'])))
-        || notPoints(byNumber(points));
+      // The balance button opens Send KICKs. The adjacent Get Kicks
+      // control leads to a purchase page, including when it uses the same
+      // icon. Never route a gift shortcut to it or to the message sender.
+      const giftControl = (button) => {
+        if (!button || button === pointsButton || button === claim || isSend(button) || button.tagName === 'A') return null;
+        if (!button.getClientRects().length) return null;
+        // A gift confirmation inside an open panel can also say Send KICKs.
+        const panel = button.parentElement.closest(
+          '[role="dialog"],[role="menu"],[data-radix-popper-content-wrapper],[data-state="open"]');
+        if (panel && panel !== footer && footer.contains(panel)) return null;
+        const type = button.getAttribute('type');
+        if (type === 'submit' || (!type && button.tagName === 'BUTTON' && button.closest('form'))) return null;
+        if (button.getAttribute('data-testid') === 'get-kicks' || button.querySelector('[data-testid="get-kicks"]')) return null;
+        const label = [button.textContent, button.getAttribute('aria-label'), button.getAttribute('title')].join(' ');
+        return /\b(?:get|buy|purchase)(?:kicks?)?\b|\bsubs?\b|subscription/i.test(label) ? null : button;
+      };
+      const enabled = button => !button.disabled && button.getAttribute('aria-disabled') !== 'true';
+      // Kick can render the amount on a disabled control and the menu on
+      // another button. Look for both independently within this footer.
+      let separateBalance;
+      // Kick's current trigger sits beside Channel Points. Resolve it before
+      // searching the many other buttons in the footer's emote panels.
+      const shop = Array.from(footer.querySelectorAll('button[data-testid="gift-shop-button"]'))
+        .find(button => enabled(button) && giftControl(button));
+      let sendKick = shop;
+      const shopValues = shop?.querySelectorAll('[data-testid="kicks-value"]') || [];
+      let kicksValue = Array.from(shopValues)
+        .find(value => value.getClientRects().length && FCM.readNativeBalance(value));
+      const rememberBalance = value => {
+        if (!separateBalance && FCM.readNativeBalance(value)) separateBalance = value;
+      };
+      if (!kicksValue) {
+        const values = footer.querySelectorAll(
+          '[data-testid="kicks-value"],[data-testid*="kicks-balance" i],[aria-label="Kicks balance" i]');
+        for (const value of values) {
+          if (!value.getClientRects().length) continue;
+          const owner = clickableStrict(value);
+          if (owner && !giftControl(owner)) continue;
+          if (!owner || !enabled(owner) || (shop && owner !== shop)) {
+            rememberBalance(value);
+            continue;
+          }
+          sendKick = owner;
+          if (FCM.readNativeBalance(value)) { kicksValue = value; break; }
+        }
+      }
+      if (!sendKick) {
+        let named, icon, numeric;
+        let identified = !!separateBalance;
+        for (const btn of footer.querySelectorAll('button,[role="button"]')) {
+          const label = btn.getAttribute('aria-label') || btn.getAttribute('title');
+          const name = /^(?:send kicks?|kicks(?: balance)?)$/i.test((label || btn.textContent).trim());
+          const symbols = btn.querySelectorAll('[data-ds-icon]');
+          const kicks = Array.from(symbols).some(el =>
+            /^(?:Kicks?|SendKicks?|Kicks?Balance|KicksColor)$/i.test(el.getAttribute('data-ds-icon')));
+          // An unlabelled number is a last resort only after finding points.
+          const number = pointsButton && btn.tagName === 'BUTTON' && !symbols.length && !label
+            && FCM.looksLikeBalance(btn.textContent);
+          if (!(name || kicks || number) || !giftControl(btn)) continue;
+          if (name || kicks) {
+            identified = true;
+            rememberBalance(btn);
+          }
+          if (!enabled(btn)) continue;
+          if (name) named ||= btn;
+          else if (kicks) icon ||= btn;
+          else numeric ||= btn;
+        }
+        // A known balance or disabled menu rules out unrelated numeric buttons.
+        sendKick ||= named || icon || (identified ? null : numeric);
+      }
+      // The whole button's text can include hidden, stale values.
+      const amount = kicksValue || (shopValues.length ? null : sendKick);
+      const settings = settingsInFooter(footer) || byIcon(/^(?:ChatSettings|Settings|Gear|Cog)$/i);
 
       return {
         pointsValue: points,
-        bitsValue: kicksValue || kicksButton,
-        openBalances: clickable(points) || kicksButton,
-        cheer: kicksButton,
-        // Named only, deliberately: there is no "whichever button is spare"
-        // fallback here the way there is on Twitch, because Kick's footer holds
-        // the emote picker and Send and a wrong guess would press one of those.
-        // So a claim control either says what it is or is not offered.
-        claim: clickable(firstIn(footer, [
-          'button[aria-label*="claim" i]',
-          'button[title*="claim" i]',
-        ])),
+        bitsValue: separateBalance && !FCM.readNativeBalance(amount) ? separateBalance : amount,
+        openBalances: pointsButton,
+        sendKick,
+        chatSettings: isSend(settings) ? null : settings,
+        claim,
         claimNamed: true,
         // The same control on Kick, in the same place: its own button in the
         // footer around the message box. The icon is the last resort, the way

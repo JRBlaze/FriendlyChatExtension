@@ -7,6 +7,8 @@ const http = require('node:http');
 const { chromium, firefox } = require(process.env.FCM_PLAYWRIGHT_PATH || 'playwright');
 const ROOT = path.resolve(__dirname, '..');
 const output = path.resolve(process.argv[2]);
+const bundledVersions = [...fs.readFileSync(path.join(ROOT, 'src/releases/notes.html'), 'utf8')
+  .matchAll(/<h2\b[^>]*>(Version [^<]+)<\/h2>/g)].map(match => match[1]);
 const injection = `
   chrome.runtime.sendMessage = async message => message.cmd === 'youtubeLinkGet'
     ? {ok:true,link:null,counterpart:null} : null;
@@ -43,6 +45,8 @@ async function checks(browser, origin, name, mode) {
       const platforms = page.locator('.fcm-platform-section');
       const sending = page.locator('.fcm-send-section');
       const feed = page.locator('.fcm-feed');
+      assert.equal(await platforms.evaluate(node => node.open), true, host + ': platforms start expanded');
+      assert.equal(await sending.evaluate(node => node.open), true, host + ': send targets start expanded');
       const height = (await feed.boundingBox()).height;
       const summary = platforms.locator(':scope > summary');
       await summary.click();
@@ -77,8 +81,13 @@ async function checks(browser, origin, name, mode) {
       assert.equal(await sending.evaluate(node => node.open), false);
       assert.equal(await page.locator('.fcm-targets').isVisible(), false);
       assert.match(await sendSummary.innerText(), /Send to/);
-      assert.equal(await page.locator('.fcm-input').isVisible(), true);
-      assert.equal(await page.locator('.fcm-send').isVisible(), true);
+      const input = page.locator('.fcm-input'), send = page.locator('.fcm-send');
+      assert.equal(await input.isVisible(), true);
+      assert.equal(await send.isVisible(), host === 'twitch');
+      await input.fill('Draft while collapsed');
+      assert.equal(await send.isVisible(), true, 'drafts can be sent with the routing controls collapsed');
+      await input.fill('');
+      assert.equal(await send.isVisible(), host === 'twitch');
       await page.screenshot({ path: path.join(output, `${name}-${host}-collapsed.png`) });
       await sendSummary.focus();
       await page.keyboard.press('Space');
@@ -87,6 +96,10 @@ async function checks(browser, origin, name, mode) {
       await page.setViewportSize({width:800,height:700});
       await summary.click();
       assert.equal(await platforms.evaluate(node => node.open), true);
+      // A remount reads the saved settings. Let the debounced write finish
+      // before switching sites so the next host sees both expanded sections.
+      await page.waitForFunction(() => mem.local.fcm_settings_v1?.platformsCollapsed === false
+        && mem.local.fcm_settings_v1?.sendToCollapsed === false);
       await page.screenshot({ path: path.join(output, `${name}-${host}-expanded.png`) });
     }
     await page.locator('.fcm-platform-section > summary').click();
@@ -99,8 +112,8 @@ async function checks(browser, origin, name, mode) {
     for (const width of [375, 1100]) for (const colorScheme of ['dark', 'light']) {
       await page.setViewportSize({width, height:820});
       await page.emulateMedia({colorScheme});
-      assert.equal(await page.locator('h2').count(), 11);
-      assert.equal(await page.locator('h2').first().innerText(), 'Version 1.23.10');
+      assert.deepEqual(await page.locator('h2').allTextContents(), bundledVersions);
+      assert.equal(await page.locator('h2').first().innerText(), 'Version ' + require('../manifest.json').version);
       assert.match(await page.locator('h1').innerText(), /update/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({path:path.join(output, `${name}-notes-${width}-${colorScheme}.png`),fullPage:true});
