@@ -216,7 +216,8 @@
         const emote = variants.get(id);
         if (e.owner_id && e.owner_id !== '0') emote.ownerId = String(e.owner_id);
         if (selectable) emote.selectable = true;
-        if (channel) emote.channel = true;
+        // Account-only unlocks may have no matching public channel entry.
+        if (channel || (emote.ownerId && emote.ownerId === String(broadcasterId))) emote.channel = true;
         return id;
       };
 

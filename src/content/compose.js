@@ -68,6 +68,12 @@
     return items;
   };
 
+  // Twitch reports these event collections as owners alongside real channels.
+  const twitchCollections = [
+    'Legendary', 'TwitchHypeTrain', 'HAHAHAlidays', 'Streamerluv', 'StreamWithPride', 'Hindsight2020Emotes',
+  ];
+  const collectionNames = new Map(twitchCollections.map(title => [title.toLowerCase(), title]));
+
   /**
    * The picker's sections, in the order they are drawn.
    *
@@ -82,9 +88,9 @@
     const kick = hostPlatform === 'kick';
     const watched = hostChannel.toLowerCase();
     const priority = kick
-      ? ['current', 'collectible', 'global', 'owner', 'source']
-      : ['current', 'owner', 'unlocked', 'global'];
-    priority.push('7TV', 'BTTV', 'FFZ');
+      ? ['current', 'collectible', 'owner', 'global', 'emotes']
+      : ['current', 'owner', ...twitchCollections, 'unlocked', 'global'];
+    priority.push('BTTV', '7TV', 'FFZ');
     const groups = new Map();
     const favs = [];
     const order = Array.isArray(favouriteOrder) ? favouriteOrder : [];
@@ -109,12 +115,12 @@
       const provider = /^(7TV|BTTV|FFZ)(?: Global)?$/.exec(item.source);
       if (provider) {
         const code = provider[1];
-        return group(code, { '7TV': '7TV', BTTV: 'BetterTTV', FFZ: 'FrankerFaceZ' }[code]);
+        return group(code, code === 'FFZ' ? 'frankerfacez' : code);
       }
 
       // A collectible can have acquired a channel flag from a same-name emote.
       if (item.collectible) return kick
-        ? group('collectible', 'Collectible Emotes') : group('unlocked', 'Unlocked Emotes');
+        ? group('collectible', 'Collectibles') : group('unlocked', 'Unlocked');
 
       // Both sides of a linked chat can report a current channel. Only mark
       // the host's, including sets named for the same channel.
@@ -123,14 +129,15 @@
       if (onHost && (item.channel || (owner && owner.toLowerCase() === watched))) {
         return group('current', owner || hostChannel || 'Channel Emotes');
       }
-      if (!kick && /^Twitch (Bits|Hype Train|Rewards|Prime)$/.test(item.source)) {
-        return group('unlocked', 'Unlocked Emotes');
-      }
+
+      // A named channel keeps its rewards. Only ownerless Hype Train
+      // entries need the type as a fallback for the collection name.
+      const collection = item.platform !== 'kick' && collectionNames.get(owner.toLowerCase());
+      if (collection) return kick ? group('emotes', 'Emotes') : group(collection, collection);
       if (owner) return group('owner', owner);
-      if (/\bGlobal$/.test(item.source) || item.source === 'Kick Emoji') return group('global', 'Global Emotes');
-      // Keep extra linked sources accessible on Kick. On Twitch an available
-      // personal emote with no resolved owner belongs with the other unlocks.
-      return kick ? group('source', item.source || 'Emotes') : group('unlocked', 'Unlocked Emotes');
+      if (!kick && item.source === 'Twitch Hype Train') return group('TwitchHypeTrain', 'TwitchHypeTrain');
+      if (/\bGlobal$/.test(item.source) || (!kick && item.source === 'Kick Emoji')) return group('global', 'Global');
+      return kick ? group('emotes', 'Emotes') : group('unlocked', 'Unlocked');
     };
 
     matches.forEach((item, index) => {
@@ -152,7 +159,7 @@
     // search" asked people to remember a name in order to find a picture,
     // which is what a picker is for in the first place.
     const sections = [];
-    if (favs.length) sections.push({ title: '★ Favourites', entries: favs });
+    if (favs.length) sections.push({ title: '★ Favorites', entries: favs });
     ordered.forEach((group) => sections.push({
       // The channel being watched is worth saying so, because it is the one
       // set everyone in the room can see you use.

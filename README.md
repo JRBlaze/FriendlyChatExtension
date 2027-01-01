@@ -19,11 +19,15 @@ dashboard and other dashboard pages shows or removes it automatically.
 ![Firefox](https://img.shields.io/badge/Firefox-140%2B-orange)
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FJRBlaze%2FFriendlyChatExtension%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=green)](../../releases/latest)
 
+## New in 1.23.21
+
+- Find unlocked emotes under their channels. Twitch has six dedicated event collections. Kick shows Collectibles before other channels and emoji under Emotes. Use **Jump to channel or category** to reach any available group.
+
 ## New in 1.23.20
 
 - **Twitch chat controls.** Open Chat Identity, Cheer and the emote and GIF picker from the message box. Bits, Power-ups & Rewards, available Drops, Chat Settings and Chat are below it.
 - **Kick chat controls.** Use the identity shield and smiley in the message box. Channel Points, KICKs and Chat Settings are below it. The KICKs balance stays visible at zero and opens Send KICKs when Kick offers it.
-- **Browse without searching.** Favourites and the current channel come first. Kick then shows collectibles, globals and other channels alphabetically. Twitch lists other channels alphabetically, then unlocked and global emotes. Use Jump to channel or category to move between groups.
+- **Browse without searching.** Favorites and the current channel come first. Use Jump to channel or category to go directly to a channel, collection or emote provider.
 - **Third-party emotes.** 7TV, BetterTTV and FrankerFaceZ have their own sections on both sites when enabled. Both sites load global sets and 7TV channel sets. Twitch also loads BetterTTV and FrankerFaceZ channel sets.
 - **More reliable account lists.** Twitch follows all pages of account emotes. Kick checks a second catalog when other channels are missing and checks enabled entries in its native picker. Channel restrictions still apply.
 - **Stable browsing.** Incoming messages leave the picker, search and scroll position in place. Clearing search or reopening restores the full list. The recent emotes bar stays in place.
@@ -521,7 +525,7 @@ has signed. Chrome is first below; Firefox is [further down](#install-in-firefox
 There is nothing to build and nothing to install first — Chrome loads the folder as it is.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.20.zip` from the Assets list, then follow the steps below.
+`FriendlyChatExtension-v1.23.21.zip` from the Assets list, then follow the steps below.
 
 (You can also use the green **Code → Download ZIP** button, but that gives you the whole
 repository — tests, the Cloudflare worker, and an extra folder named `FriendlyChatExtension-main`
@@ -553,7 +557,7 @@ Firefox ESR 140. Firefox for Android is not supported: the sign-in API the exten
 accounts with does not exist there.
 
 **[⬇ Download the latest release](../../releases/latest)** — grab
-`FriendlyChatExtension-v1.23.20-firefox.xpi` from the Assets list. That file is the add-on, signed
+`FriendlyChatExtension-v1.23.21-firefox.xpi` from the Assets list. That file is the add-on, signed
 by Mozilla, and there is nothing to unzip.
 
 1. **Open the file with Firefox.** Click it in Firefox's downloads list, or drag the file from
@@ -580,7 +584,7 @@ The add-on is not on addons.mozilla.org, and will not be: Mozilla signs it witho
 and this repository's releases are the only place it is published.
 
 **Trying an unsigned build.** Each release also carries
-`FriendlyChatExtension-v1.23.20-firefox-unsigned.xpi`, the same package before Mozilla signed it.
+`FriendlyChatExtension-v1.23.21-firefox-unsigned.xpi`, the same package before Mozilla signed it.
 Opened the ordinary way, release Firefox refuses it as unverified; it loads only as a temporary
 add-on: open `about:debugging`, choose *This Firefox*, press *Load Temporary Add-on…* and pick the
 file itself, without unpacking it. A temporary add-on is removed when Firefox restarts, and its
@@ -968,18 +972,21 @@ above it. Use **Send to** to choose destinations and check the status below the 
 - **Emote picker** — click the smiley to browse all available emotes without typing.
   Use **Jump to channel or category** to scroll straight to a section. The rest of
   the list remains available above and below it. Clearing search or reopening the
-  menu restores the full list. ★ Favourites appear first in the order you starred
+  menu restores the full list. ★ Favorites appear first in the order you starred
   them, followed by the channel you are watching. Each usable code appears once.
   When linked chats share a code, the current site's usable image and channel
   take priority. Empty sections are skipped.
-  - On **Twitch**, other channels appear alphabetically, followed by **Unlocked Emotes**
-    and **Global Emotes**. Unlocks include personal rewards, Bits, Hype Train, Prime
-    and any linked Kick collectibles.
-  - On **Kick**, **Collectible Emotes** come next, followed by **Global Emotes**
-    and other channels in alphabetical order. Other linked sources without channel
-    names stay available at the end.
-  - With third-party emotes enabled, **7TV**, **BetterTTV** and **FrankerFaceZ**
-    each get a section after the native sets. Both hosts load all three global sets.
+  - Channel unlocks appear with their channel, including those for the channel
+    you are watching. The jump menu lists the same sections in the same order.
+  - On **Twitch**, other channels appear alphabetically, followed by **Legendary**,
+    **TwitchHypeTrain**, **HAHAHAlidays**, **Streamerluv**, **StreamWithPride**,
+    **Hindsight2020Emotes**, **Unlocked** and **Global**. Unassigned personal
+    unlocks and linked Kick collectibles appear under **Unlocked**.
+  - On **Kick**, **Collectibles** come next, then other channels alphabetically,
+    **Global** and **Emotes**. The last group includes emoji and other emotes
+    without a channel or a separate category.
+  - On both sites, enabled third-party sections follow in order of **BTTV**,
+    **7TV** and **frankerfacez**. Both hosts load all three global sets.
     Channel sets come from 7TV on both sites and from BetterTTV and FrankerFaceZ
     for Twitch channels.
   - Account-wide unlocks appear wherever the platform offers them. A channel-only
@@ -1351,7 +1358,7 @@ private windows separate. For a Kick chat linked on Twitch, the background uses
 the default browser session. Personal Kick sets stay out of the shared cache.
 
 Kick collectibles belong to the viewer. On Kick they appear between the current
-channel and Global Emotes. On Twitch they appear with personal unlocks. Emotes
+channel and the other channels. On Twitch they appear with personal unlocks. Emotes
 from other channels are grouped by channel name. A collectible that turns up in a message before the list
 has loaded is labelled by guesswork — a message carries an emote's id and its name and says
 nothing about which set it came from — and the list corrects it when it lands, picture included.
